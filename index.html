@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Robot viết chữ</title>
+<style>
+:root{--bg:#f2f5f8;--card:#fff;--ink:#14202b;--muted:#5b6b78;--acc:#1f6feb;--ok:#1a7f37;--err:#c62828}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+main{max-width:480px;margin:0 auto;padding:20px 16px 40px}
+h1{font-size:24px;margin:0 0 14px}
+.warn{display:none;background:#fff3cd;border-radius:10px;padding:10px 12px;margin-bottom:14px;font-size:14px}
+.status{display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:10px;background:var(--card);margin-bottom:14px}
+.dot{width:12px;height:12px;border-radius:50%;background:#aab4bd;flex:none}
+.dot.on{background:var(--ok)}
+button{width:100%;min-height:52px;border:0;border-radius:12px;font:600 17px/1.2 inherit;cursor:pointer;margin-bottom:12px}
+#btnConnect{background:#dfe6ee;color:var(--ink)}
+#btnMic{background:var(--acc);color:#fff;min-height:76px;font-size:20px}
+#btnMic.listening{background:var(--err)}
+#btnSend{background:var(--ok);color:#fff}
+button:disabled{opacity:.45;cursor:not-allowed}
+label{display:block;font-size:14px;color:var(--muted);margin-bottom:4px}
+textarea{width:100%;min-height:90px;font:20px/1.4 inherit;padding:12px;border:2px solid #cdd6df;border-radius:12px;margin-bottom:12px;resize:vertical}
+textarea:focus{outline:none;border-color:var(--acc)}
+.lang{display:flex;gap:8px;margin-bottom:12px}
+.lang label{flex:1;margin:0;display:flex;align-items:center;justify-content:center;gap:6px;min-height:46px;border-radius:12px;background:var(--card);border:2px solid #cdd6df;color:var(--ink);font-size:16px;cursor:pointer}
+.lang label:has(input:checked){border-color:var(--acc);background:#e8f0fe}
+#log{font:13px/1.45 ui-monospace,Consolas,monospace;background:#0f1720;color:#cfe3f5;border-radius:10px;padding:10px;height:150px;overflow-y:auto;white-space:pre-wrap}
+</style>
+</head>
+<body>
+<main>
+  <h1>Robot viết chữ</h1>
+  <div class="warn" id="warn"></div>
+
+  <div class="status"><span class="dot" id="dot"></span><span id="stat">Chưa kết nối</span></div>
+  <button id="btnConnect">Kết nối robot (BLE)</button>
+
+  <div class="lang">
+    <label><input type="radio" name="lang" value="vi-VN" checked> Tiếng Việt</label>
+    <label><input type="radio" name="lang" value="en-US"> English</label>
+  </div>
+  <button id="btnMic">Bấm để nói</button>
+
+  <label for="txt">Chữ cần viết (sửa tay được nếu nghe sai)</label>
+  <textarea id="txt" placeholder="Ví dụ: Nguyễn Văn A"></textarea>
+  <button id="btnSend" disabled>Gửi cho robot</button>
+
+  <div id="log"></div>
+</main>
+
+<script>
+{
+  // Phải trùng với UUID trong code ESP32
+  const SERVICE = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
+  const RX      = '6e400002-b5a3-f393-e0a9-e50e24dcca9e'; // web -> ESP32
+  const TX      = '6e400003-b5a3-f393-e0a9-e50e24dcca9e'; // ESP32 -> web
+  const TEN_ROBOT = 'ROBOT_VIET';
+  const CHUNK = 20;   // BLE mặc định gửi tối đa 20 byte mỗi gói
+
+  const $ = id => document.getElementById(id);
+  let device = null, rxChar = null;
+
+  function log(m){
+    const t = new Date().toLocaleTimeString('vi-VN');
+    $('log').textContent += '[' + t + '] ' + m + '\n';
+    $('log').scrollTop = $('log').scrollHeight;
+  }
+
+  function setConn(on){
+    $('dot').classList.toggle('on', on);
+    $('stat').textContent = on ? 'Đã kết nối: ' + (device && device.name ? device.name : 'robot') : 'Chưa kết nối';
+    $('btnSend').disabled = !on;
+    $('btnConnect').textContent = on ? 'Ngắt kết nối' : 'Kết nối robot (BLE)';
+  }
+
+  // Kiểm tra trình duyệt
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const warns = [];
+  if (!window.isSecureContext) warns.push('Trang phải mở bằng https:// hoặc http://localhost thì mới dùng được Bluetooth và micro.');
+  if (!navigator.bluetooth) warns.push('Trình duyệt này không có Web Bluetooth. Dùng Chrome hoặc Edge trên Android / Windows / Mac (iPhone không dùng được).');
+  if (!SR) warns.push('Trình duyệt này không có nhận dạng giọng nói. Dùng Chrome.');
+  if (warns.length){ $('warn').style.display = 'block'; $('warn').textContent = warns.join(' '); }
+
+  // ---------- Kết nối BLE ----------
+  $('btnConnect').addEventListener('click', async () => {
+    if (device && device.gatt.connected){ device.gatt.disconnect(); return; }
+    if (!navigator.bluetooth){ log('Không có Web Bluetooth'); return; }
+    try {
+      log('Đang tìm robot...');
+      device = await navigator.bluetooth.requestDevice({
+        filters: [{ services: [SERVICE] }, { name: TEN_ROBOT }],
+        optionalServices: [SERVICE]
+      });
+      device.addEventListener('gattserverdisconnected', () => {
+        rxChar = null; setConn(false); log('Đã ngắt kết nối');
+      });
+      const server = await device.gatt.connect();
+      const svc = await server.getPrimaryService(SERVICE);
+      rxChar = await svc.getCharacteristic(RX);
+      const txChar = await svc.getCharacteristic(TX);
+      await txChar.startNotifications();
+      txChar.addEventListener('characteristicvaluechanged', e => {
+        log('Robot: ' + new TextDecoder().decode(e.target.value).trim());
+      });
+      setConn(true);
+      log('Kết nối thành công');
+    } catch (e) {
+      log('Lỗi kết nối: ' + e.message);
+    }
+  });
+
+  // ---------- Nhận dạng giọng nói ----------
+  const loiGiongNoi = {
+    'not-allowed': 'chưa cho phép dùng micro',
+    'no-speech': 'không nghe thấy tiếng nói',
+    'network': 'cần có internet để nhận dạng',
+    'audio-capture': 'không tìm thấy micro'
+  };
+  let rec = null, listening = false;
+  if (SR){
+    rec = new SR();
+    rec.lang = 'vi-VN';
+    rec.interimResults = true;
+    rec.continuous = false;
+    rec.onstart = () => {
+      listening = true;
+      $('btnMic').classList.add('listening');
+      $('btnMic').textContent = 'Đang nghe... (bấm để dừng)';
+    };
+    rec.onend = () => {
+      listening = false;
+      $('btnMic').classList.remove('listening');
+      $('btnMic').textContent = 'Bấm để nói';
+    };
+    rec.onresult = e => {
+      let s = '';
+      for (const r of e.results) s += r[0].transcript;
+      $('txt').value = s;
+      if (e.results[e.results.length - 1].isFinal) log('Nhận dạng: ' + s);
+    };
+    rec.onerror = e => log('Lỗi giọng nói: ' + (loiGiongNoi[e.error] || e.error));
+  }
+  $('btnMic').addEventListener('click', () => {
+    if (!rec){ log('Trình duyệt không hỗ trợ nhận dạng giọng nói'); return; }
+    if (listening) { rec.stop(); return; }
+    $('txt').value = '';
+    rec.lang = document.querySelector('input[name=lang]:checked').value;
+    try { rec.start(); } catch (e) { log('Lỗi: ' + e.message); }
+  });
+
+  // ---------- Gửi chữ cho robot ----------
+  $('btnSend').addEventListener('click', async () => {
+    const s = $('txt').value.trim();
+    if (!s) { log('Chưa có chữ để gửi'); return; }
+    if (!rxChar) { log('Chưa kết nối robot'); return; }
+    const data = new TextEncoder().encode(s + '\n');   // UTF-8, giữ nguyên dấu tiếng Việt
+    $('btnSend').disabled = true;
+    try {
+      for (let i = 0; i < data.length; i += CHUNK){
+        const part = data.slice(i, i + CHUNK);
+        if (rxChar.writeValueWithResponse) await rxChar.writeValueWithResponse(part);
+        else await rxChar.writeValue(part);
+      }
+      log('Đã gửi: ' + s + ' (' + data.length + ' byte)');
+    } catch (e) {
+      log('Lỗi gửi: ' + e.message);
+    }
+    $('btnSend').disabled = !(device && device.gatt.connected);
+  });
+}
+</script>
+</body>
+</html>
