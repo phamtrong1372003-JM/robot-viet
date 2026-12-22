@@ -57,12 +57,17 @@
   summary { cursor:pointer; font-size:13px; color:var(--muted); padding:4px 0; user-select:none; }
   .opts { display:grid; grid-template-columns:1fr 1fr; gap:8px 10px; margin-top:8px; }
   .opts label { display:flex; flex-direction:column; gap:3px; font-size:12px; color:var(--muted); }
-  .opts input[type=number], .opts select, .inline input[type=number] { font-size:14px; padding:6px 8px; border:1px solid #cfd4de; border-radius:7px; font-family:inherit; width:100%; }
+  .opts input[type=number], .opts select, .inline input[type=number], .inline select { font-size:14px; padding:6px 8px; border:1px solid #cfd4de; border-radius:7px; font-family:inherit; width:100%; }
+  .opts .wide { grid-column:1 / -1; }
   .opts .check { flex-direction:row; align-items:center; gap:6px; font-size:13px; color:var(--text); }
   .check input { width:16px; height:16px; margin:0; }
 
   /* ---- xem truoc ---- */
   canvas { width:100%; display:block; background:#eef0f4; border-radius:10px; margin:0 auto; }
+  canvas.zoneEdit { touch-action:none; }
+  .zoneBar { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; margin-top:8px; font-size:13px; }
+  .zoneBar .zt { color:#2e9e6b; font-weight:600; }
+  .zoneBar .hint { color:var(--muted); font-size:12px; flex:1 1 200px; }
   .info { font-size:12.5px; color:var(--muted); margin-top:8px; line-height:1.5; }
   .warn { color:#b35c00; }
 
@@ -118,6 +123,11 @@
               <select id="align"><option value="center">Giữa</option><option value="left">Trái</option><option value="right">Phải</option></select></label>
             <label>Vị trí dọc
               <select id="vpos"><option value="middle">Giữa trang</option><option value="top">Sát lề trên</option><option value="bottom">Sát lề dưới</option></select></label>
+            <label class="check wide"><input type="checkbox" id="useZone" checked> Chỉ viết trong vùng đã thử (tính từ gốc O, mm):</label>
+            <label>X từ<input type="number" id="zx0" value="140" step="1"></label>
+            <label>X đến<input type="number" id="zx1" value="260" step="1"></label>
+            <label>Y từ<input type="number" id="zy0" value="30" step="1"></label>
+            <label>Y đến<input type="number" id="zy1" value="205" step="1"></label>
             <label class="check"><input type="checkbox" id="upper"> IN HOA</label>
             <label class="check"><input type="checkbox" id="autofit" checked> Tự thu nhỏ</label>
             <label class="check"><input type="checkbox" id="showTravel"> Đường nhấc bút</label>
@@ -133,6 +143,12 @@
       <div class="card" id="secPreview">
         <h2>Xem trước trên khổ giấy</h2>
         <canvas id="cv"></canvas>
+        <div class="zoneBar">
+          <label class="check" style="display:flex;align-items:center;gap:5px"><input type="checkbox" id="zoneEditOn" checked> Chỉnh vùng viết</label>
+          <span class="zt" id="zoneText"></span>
+          <span class="hint" id="zoneHint">Kéo khung xanh để di chuyển, kéo ô vuông ở góc để đổi cỡ.</span>
+          <button class="btn sm ghost" id="btnZoneReset">Vùng mặc định</button>
+        </div>
         <div class="info" id="pvInfo">Nhập hoặc nói chữ cần viết rồi bấm "Gửi cho robot".</div>
       </div>
 
@@ -148,9 +164,14 @@
         <div class="info" id="gcInfo"></div>
 
         <div class="inline">
-          <label>Tốc độ F <input type="number" id="feed" value="1500" min="100" max="6000" step="100"></label>
+          <label>Firmware
+            <select id="fw">
+              <option value="hex">File .hex gốc (M3 hạ / M5 nhấc)</option>
+              <option value="z">Firmware mới (bút theo trục Z)</option>
+            </select></label>
+          <label>Tốc độ F <input type="number" id="feed" value="1000" min="100" max="6000" step="100"></label>
           <label class="check"><input type="checkbox" id="home"> Home trước khi viết</label>
-          <label class="check"><input type="checkbox" id="park" checked> Xong về (0,0)</label>
+          <label class="check"><input type="checkbox" id="park"> Xong về (0,0)</label>
         </div>
 
         <details>
@@ -163,10 +184,10 @@
           <summary>Lệnh nhanh</summary>
           <div class="chips">
             <button class="btn sm ghost" data-cmd="G28">Home</button>
-            <button class="btn sm ghost" data-cmd="M11">Nhấc bút</button>
-            <button class="btn sm ghost" data-cmd="M10">Hạ bút</button>
+            <button class="btn sm ghost" data-cmd="PENUP">Nhấc bút</button>
+            <button class="btn sm ghost" data-cmd="PENDOWN">Hạ bút</button>
             <button class="btn sm ghost" data-cmd="M114">Vị trí</button>
-            <button class="btn sm ghost" data-cmd="G0 Z1|G0 X0 Y0">Về gốc giấy</button>
+            <button class="btn sm ghost" data-cmd="PENUP|G0 X0 Y0">Về gốc giấy</button>
           </div>
           <div class="cmdrow">
             <input id="cmd" placeholder="Gõ lệnh, ví dụ G1 X50 Y50" autocomplete="off">
@@ -453,7 +474,8 @@ function log(msg) {
 }
 
 /* ------------------------------- LUU CAI DAT ------------------------------- */
-const SETTINGS = ['size', 'margin', 'paper', 'align', 'vpos', 'upper', 'autofit', 'showTravel', 'feed', 'home', 'park'];
+const SETTINGS = ['size', 'margin', 'paper', 'align', 'vpos', 'upper', 'autofit', 'showTravel', 'feed', 'home', 'park',
+                  'fw', 'useZone', 'zx0', 'zx1', 'zy0', 'zy1', 'zoneEditOn'];
 function saveSettings() {
   try {
     const o = {};
@@ -520,8 +542,10 @@ function bleWrite(str) {
   const bytes = enc.encode(str);
   for (let i = 0; i < bytes.length; i += CFG.CHUNK) {
     const part = bytes.slice(i, i + CFG.CHUNK);
-    writeChain = writeChain.then(() => rxChar.writeValueWithResponse
-      ? rxChar.writeValueWithResponse(part) : rxChar.writeValue(part));
+    // Ghi khong cho phan hoi (nhanh hon nhieu); ESP32 van tra "ok" cho tung dong nen khong mat lenh
+    writeChain = writeChain.then(() => rxChar.writeValueWithoutResponse
+      ? rxChar.writeValueWithoutResponse(part)
+      : (rxChar.writeValueWithResponse ? rxChar.writeValueWithResponse(part) : rxChar.writeValue(part)));
   }
   writeChain = writeChain.catch(e => { log('Lỗi gửi BLE: ' + e.message); });
   return writeChain;
@@ -560,13 +584,15 @@ function startJob(lines, label) {
 
 function pump() {
   let bytes = job.inflight.reduce((a, b) => a + b, 0);
+  let batch = '';                 // gom nhieu dong vao 1 lan ghi -> goi BLE 20 byte duoc lap day
   while (job.running && job.next < job.lines.length) {
     const l = job.lines[job.next] + '\n';
     const n = enc.encode(l).length;
     if (job.inflight.length && bytes + n > CFG.WINDOW) break;
     job.inflight.push(n); bytes += n; job.next++;
-    bleWrite(l);
+    batch += l;
   }
+  if (batch) bleWrite(batch);
 }
 
 function onAck(isErr) {
@@ -648,15 +674,25 @@ function unsupportedChars(text) {
   return [...bad];
 }
 
+// Vung viet: vung da thu tren robot (useZone) hoac ca to giay tru le
+function writeArea(P, m) {
+  if ($('useZone').checked) {
+    let x0 = +$('zx0').value, x1 = +$('zx1').value, y0 = +$('zy0').value, y1 = +$('zy1').value;
+    if ([x0, x1, y0, y1].every(Number.isFinite) && x1 - x0 > 5 && y1 - y0 > 5) return { x0, x1, y0, y1, custom: true };
+  }
+  return { x0: m, x1: P.w - m, y0: m, y1: P.h - m, custom: false };
+}
+
 function layoutText() {
   let text = $('txt').value.replace(/\s+/g, ' ').trim();
   if ($('upper').checked) text = text.toUpperCase();
   const P = paperSize();
   const m = Math.max(0, +$('margin').value || 0);
-  const areaW = P.w - 2 * m, areaH = P.h - 2 * m;
+  const Z = writeArea(P, m);
+  const areaW = Z.x1 - Z.x0, areaH = Z.y1 - Z.y0;
   let size = Math.max(4, +$('size').value || 20);
   const align = $('align').value;
-  if (!text) { current = { text, strokes: [], size, shrunk: false, outside: false, width: 0, height: 0, lines: 0, paper: P, margin: m, bad: [] }; return current; }
+  if (!text) { current = { text, strokes: [], size, shrunk: false, outside: false, width: 0, height: 0, lines: 0, paper: P, margin: m, zone: Z, bad: [] }; return current; }
   let r = FontNetDon.textToStrokes(text, { size, maxWidth: areaW, align });
   let shrunk = false;
   if ($('autofit').checked) {
@@ -665,13 +701,13 @@ function layoutText() {
       r = FontNetDon.textToStrokes(text, { size, maxWidth: areaW, align });
     }
   }
-  const ox = align === 'left' ? m : align === 'right' ? P.w - m - r.width : (P.w - r.width) / 2;
+  const ox = align === 'left' ? Z.x0 : align === 'right' ? Z.x1 - r.width : (Z.x0 + Z.x1 - r.width) / 2;
   const vpos = $('vpos').value;
-  const oy = vpos === 'top' ? P.h - m - r.height : vpos === 'bottom' ? m : (P.h - r.height) / 2;
+  const oy = vpos === 'top' ? Z.y1 - r.height : vpos === 'bottom' ? Z.y0 : (Z.y0 + Z.y1 - r.height) / 2;
   const strokes = r.strokes.map(s => s.map(p => [p[0] + ox, p[1] + oy]));
   let outside = false;
-  for (const s of strokes) for (const p of s) if (p[0] < -0.01 || p[1] < -0.01 || p[0] > P.w + 0.01 || p[1] > P.h + 0.01) outside = true;
-  current = { text, strokes, size, shrunk, outside, width: r.width, height: r.height, lines: r.lines, paper: P, margin: m,
+  for (const s of strokes) for (const p of s) if (p[0] < Z.x0 - 0.01 || p[1] < Z.y0 - 0.01 || p[0] > Z.x1 + 0.01 || p[1] > Z.y1 + 0.01) outside = true;
+  current = { text, strokes, size, shrunk, outside, width: r.width, height: r.height, lines: r.lines, paper: P, margin: m, zone: Z,
               bad: unsupportedChars(text) };
   return current;
 }
@@ -704,15 +740,26 @@ function drawPreview() {
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
   c.clearRect(0, 0, cssW, cssH);
   const X = x => pad + x * k, Y = y => pad + (P.h - y) * k;
+  view = { pad, k, P };
   // to giay + luoi 10 mm
   c.fillStyle = '#fff'; c.fillRect(X(0), Y(P.h), P.w * k, P.h * k);
   c.strokeStyle = '#eef1f6'; c.lineWidth = 1;
   for (let x = 10; x < P.w; x += 10) { c.beginPath(); c.moveTo(X(x), Y(0)); c.lineTo(X(x), Y(P.h)); c.stroke(); }
   for (let y = 10; y < P.h; y += 10) { c.beginPath(); c.moveTo(X(0), Y(y)); c.lineTo(X(P.w), Y(y)); c.stroke(); }
   c.strokeStyle = '#9aa3b2'; c.strokeRect(X(0), Y(P.h), P.w * k, P.h * k);
-  const m = current.margin;
-  c.setLineDash([6, 5]); c.strokeStyle = '#c3c9d4';
-  c.strokeRect(X(m), Y(P.h - m), (P.w - 2 * m) * k, (P.h - 2 * m) * k); c.setLineDash([]);
+  const Zn = current.zone;
+  c.setLineDash([6, 5]); c.strokeStyle = Zn.custom ? '#2e9e6b' : '#c3c9d4';
+  c.strokeRect(X(Zn.x0), Y(Zn.y1), (Zn.x1 - Zn.x0) * k, (Zn.y1 - Zn.y0) * k); c.setLineDash([]);
+  if (Zn.custom) {
+    c.fillStyle = 'rgba(46,158,107,0.06)'; c.fillRect(X(Zn.x0), Y(Zn.y1), (Zn.x1 - Zn.x0) * k, (Zn.y1 - Zn.y0) * k);
+    c.fillStyle = '#2e9e6b'; c.font = '11px system-ui, Arial'; c.fillText('vùng viết', X(Zn.x0) + 4, Y(Zn.y1) + 13);
+    if (zoneEditing()) {
+      for (const [hx, hy] of [[Zn.x0, Zn.y0], [Zn.x1, Zn.y0], [Zn.x0, Zn.y1], [Zn.x1, Zn.y1]]) {
+        c.fillStyle = '#fff'; c.strokeStyle = '#2e9e6b'; c.lineWidth = 2;
+        c.fillRect(X(hx) - 6, Y(hy) - 6, 12, 12); c.strokeRect(X(hx) - 6, Y(hy) - 6, 12, 12);
+      }
+    }
+  }
   // goc toa do
   c.fillStyle = '#d64545'; c.beginPath(); c.arc(X(0), Y(0), 4, 0, 7); c.fill();
   c.font = '12px system-ui, Arial'; c.fillText('(0,0)', X(0) + 6, Y(0) - 6);
@@ -735,6 +782,84 @@ function drawPreview() {
   }
 }
 
+/* ====================== CHINH VUNG VIET BANG CACH KEO ====================== */
+let view = null, drag = null, dragRAF = 0;
+const ZONE_DEFAULT = { zx0: 140, zx1: 260, zy0: 30, zy1: 205 };
+const ZONE_MIN = 10;                                      // vung nho nhat 10 mm
+function zoneEditing() { return $('useZone').checked && $('zoneEditOn').checked; }
+function readZone() { return { x0: +$('zx0').value, x1: +$('zx1').value, y0: +$('zy0').value, y1: +$('zy1').value }; }
+function writeZone(z) {
+  $('zx0').value = Math.round(z.x0); $('zx1').value = Math.round(z.x1);
+  $('zy0').value = Math.round(z.y0); $('zy1').value = Math.round(z.y1);
+}
+function updateZoneBar() {
+  const on = $('useZone').checked, z = readZone();
+  $('zoneText').textContent = on ? `Vùng viết: X ${z.x0}–${z.x1}, Y ${z.y0}–${z.y1} mm (${z.x1 - z.x0} × ${z.y1 - z.y0})`
+                                 : 'Đang dùng cả tờ giấy (trừ lề)';
+  $('zoneHint').style.display = zoneEditing() ? '' : 'none';
+  $('zoneEditOn').disabled = !on;
+  $('cv').classList.toggle('zoneEdit', zoneEditing());
+}
+function evToMM(ev) {
+  const r = $('cv').getBoundingClientRect();
+  const px = ev.clientX - r.left, py = ev.clientY - r.top;
+  return { x: (px - view.pad) / view.k, y: view.P.h - (py - view.pad) / view.k, px, py };
+}
+function zoneDown(ev) {
+  if (!view || !zoneEditing() || !current || !current.zone.custom) return;
+  const m = evToMM(ev), z = readZone(), tol = 14 / view.k;   // 14 px quanh goc
+  const near = (a, b) => Math.abs(a - b) <= tol;
+  let mode = null;
+  if (near(m.x, z.x0) && near(m.y, z.y0)) mode = 'x0y0';
+  else if (near(m.x, z.x1) && near(m.y, z.y0)) mode = 'x1y0';
+  else if (near(m.x, z.x0) && near(m.y, z.y1)) mode = 'x0y1';
+  else if (near(m.x, z.x1) && near(m.y, z.y1)) mode = 'x1y1';
+  else if (m.x > z.x0 && m.x < z.x1 && m.y > z.y0 && m.y < z.y1) mode = 'move';
+  if (!mode) return;
+  drag = { mode, start: m, z0: z };
+  $('cv').setPointerCapture(ev.pointerId);
+  ev.preventDefault();
+}
+function zoneMove(ev) {
+  if (!drag) {                                             // doi con tro chuot khi re vao khung/goc
+    if (view && zoneEditing() && current && current.zone.custom && ev.pointerType === 'mouse') {
+      const m = evToMM(ev), z = readZone(), tol = 14 / view.k;
+      const corner = [[z.x0, z.y0], [z.x1, z.y0], [z.x0, z.y1], [z.x1, z.y1]].some(([a, b]) => Math.abs(m.x - a) <= tol && Math.abs(m.y - b) <= tol);
+      const inside = m.x > z.x0 && m.x < z.x1 && m.y > z.y0 && m.y < z.y1;
+      $('cv').style.cursor = corner ? 'nwse-resize' : inside ? 'move' : '';
+    }
+    return;
+  }
+  ev.preventDefault();
+  const m = evToMM(ev), P = view.P, d = drag, z = { ...d.z0 };
+  const dx = m.x - d.start.x, dy = m.y - d.start.y;
+  if (d.mode === 'move') {
+    const w = z.x1 - z.x0, h = z.y1 - z.y0;
+    z.x0 = Math.min(Math.max(0, d.z0.x0 + dx), P.w - w); z.x1 = z.x0 + w;
+    z.y0 = Math.min(Math.max(0, d.z0.y0 + dy), P.h - h); z.y1 = z.y0 + h;
+  } else {
+    if (d.mode.includes('x0')) z.x0 = Math.min(Math.max(0, d.z0.x0 + dx), z.x1 - ZONE_MIN);
+    if (d.mode.includes('x1')) z.x1 = Math.max(Math.min(P.w, d.z0.x1 + dx), z.x0 + ZONE_MIN);
+    if (d.mode.includes('y0')) z.y0 = Math.min(Math.max(0, d.z0.y0 + dy), z.y1 - ZONE_MIN);
+    if (d.mode.includes('y1')) z.y1 = Math.max(Math.min(P.h, d.z0.y1 + dy), z.y0 + ZONE_MIN);
+  }
+  writeZone(z);
+  if (!dragRAF) dragRAF = requestAnimationFrame(() => { dragRAF = 0; updateZoneBar(); updatePreview(); });
+}
+function zoneUp() {
+  if (!drag) return;
+  drag = null;
+  saveSettings(); updateZoneBar(); updatePreview(); invalidateGcode();
+  const z = readZone();
+  log(`Đã chỉnh vùng viết: X ${z.x0}–${z.x1}, Y ${z.y0}–${z.y1} mm`);
+}
+function resetZone() {
+  $('useZone').checked = true;
+  writeZone({ x0: ZONE_DEFAULT.zx0, x1: ZONE_DEFAULT.zx1, y0: ZONE_DEFAULT.zy0, y1: ZONE_DEFAULT.zy1 });
+  saveSettings(); updateZoneBar(); updatePreview(); invalidateGcode();
+  log('Vùng viết về mặc định: X 140–260, Y 30–205 mm');
+}
+
 function updatePreview() {
   layoutText();
   drawPreview();
@@ -743,8 +868,8 @@ function updatePreview() {
   const estS = st.draw / (feed / 60) + st.travel / 40 + current.strokes.length * 0.5;
   let html = `Khối chữ: ${current.width.toFixed(1)} × ${current.height.toFixed(1)} mm · cỡ chữ ${current.size.toFixed(1)} mm · ` +
     `${current.lines} dòng · ${current.strokes.length} nét · ước tính khoảng ${Math.ceil(estS / 60)} phút`;
-  if (current.shrunk) html += `<br><span class="warn">Đã tự thu nhỏ chữ để vừa khổ giấy.</span>`;
-  if (current.outside) html += `<br><span class="warn">⚠ Chữ tràn ra ngoài tờ giấy - hãy giảm cỡ chữ hoặc lề.</span>`;
+  if (current.shrunk) html += `<br><span class="warn">Đã tự thu nhỏ chữ để vừa vùng viết.</span>`;
+  if (current.outside) html += `<br><span class="warn">⚠ Chữ tràn ra ngoài vùng viết - hãy giảm cỡ chữ hoặc bật "Tự thu nhỏ".</span>`;
   if (current.bad.length) html += `<br><span class="warn">⚠ Bộ chữ chưa có các ký tự: ${current.bad.join(' ')} (sẽ vẽ thành dấu ?)</span>`;
   if (!current.text) html = 'Nhập hoặc nói chữ cần viết rồi bấm "Gửi cho robot".';
   $('pvInfo').innerHTML = html;
@@ -754,16 +879,23 @@ function updatePreview() {
 const f2 = v => { const s = (Math.round(v * 100) / 100).toFixed(2); return s.replace(/\.?0+$/, '') || '0'; };
 
 function buildGcode() {
-  const feed = Math.round(Math.max(100, +$('feed').value || 1500));
+  const feed = Math.round(Math.max(100, +$('feed').value || 1000));
+  const hex = $('fw').value === 'hex';
+  // Lenh but: file .hex goc dung M3 = ha but, M5 = nhac but (giong file da ve dung)
+  const UP = hex ? 'M5' : 'G0 Z1';
+  const DOWN = hex ? 'M3' : 'G1 Z0';
+  const travel = (x, y) => hex ? `G0 X${f2(x)} Y${f2(y)} F3000` : `G0 X${f2(x)} Y${f2(y)}`;
+  const draw = (x, y) => hex ? `G1 X${f2(x)} Y${f2(y)} F${feed}` : `G1 X${f2(x)} Y${f2(y)}`;
   const out = [];
   out.push('; Robot viet chu - tao boi trang Robot viet chu');
   out.push('; Noi dung: ' + current.text);
-  out.push(`; Kho giay ${current.paper.w}x${current.paper.h} mm, co chu ${current.size.toFixed(1)} mm`);
+  out.push(`; Vung viet X ${f2(current.zone.x0)}-${f2(current.zone.x1)}, Y ${f2(current.zone.y0)}-${f2(current.zone.y1)} mm, co chu ${current.size.toFixed(1)} mm`);
+  out.push(hex ? '; Firmware .hex goc: M5 = nhac but, M3 = ha but' : '; Firmware moi: Z>0 nhac but, Z<=0 ha but');
   out.push('G21');
   out.push('G90');
   if ($('home').checked) out.push('G28');
-  out.push('G0 Z1');
-  out.push('G1 F' + feed);
+  out.push(UP);
+  if (!hex) out.push('G1 F' + feed);
   let pen = false, last = null;
   for (const s of current.strokes) {
     const pts = [];
@@ -772,16 +904,17 @@ function buildGcode() {
     if (pts.length === 1) pts.push([pts[0][0], pts[0][1] + 0.3]);          // net qua ngan (dau cham)
     const st = pts[0];
     if (!(pen && last && Math.hypot(st[0] - last[0], st[1] - last[1]) < 0.05)) {
-      if (pen) out.push('G0 Z1');
-      out.push(`G0 X${f2(st[0])} Y${f2(st[1])}`);
-      out.push('G1 Z0');
+      if (pen) out.push(UP);
+      out.push(travel(st[0], st[1]));
+      out.push(DOWN);
       pen = true;
     }
-    for (let i = 1; i < pts.length; i++) out.push(`G1 X${f2(pts[i][0])} Y${f2(pts[i][1])}`);
+    for (let i = 1; i < pts.length; i++) out.push(draw(pts[i][0], pts[i][1]));
     last = pts[pts.length - 1];
   }
-  if (pen) out.push('G0 Z1');
-  if ($('park').checked) out.push('G0 X0 Y0');
+  if (pen) out.push(UP);
+  if ($('park').checked) out.push(travel(0, 0));
+  if (hex) out.push('M400');
   return out;
 }
 
@@ -792,7 +925,7 @@ function generate() {
   $('gcode').value = gcodeLines.join('\n');
   const bytes = enc.encode(gcodeLines.join('\n')).length;
   const nMove = gcodeLines.filter(l => !l.startsWith(';')).length;
-  $('gcInfo').innerHTML = `${nMove} lệnh · ${(bytes / 1024).toFixed(1)} KB · gốc (0,0) = góc dưới trái tờ giấy` +
+  $('gcInfo').innerHTML = `${nMove} lệnh · ${(bytes / 1024).toFixed(1)} KB · tọa độ tính từ gốc O (góc dưới trái tờ giấy)` +
     (current.outside ? ' · <span class="warn">⚠ có điểm nằm ngoài tờ giấy</span>' : '');
   $('gcSummary').textContent = `Xem G-code (${nMove} lệnh)`;
   job.total = 0; updateProgress();
@@ -846,7 +979,9 @@ function flash(id) {
 }
 
 function sendQuick(cmdStr) {
-  const lines = cmdStr.split('|').map(s => s.trim()).filter(Boolean);
+  const hex = $('fw').value === 'hex';
+  const map = { PENUP: hex ? 'M5' : 'M11', PENDOWN: hex ? 'M3' : 'M10' };
+  const lines = cmdStr.split('|').map(s => s.trim()).filter(Boolean).map(l => map[l] || l);
   if (startJob(lines, 'Lệnh ' + lines.join(', '))) log('Gửi: ' + lines.join(' | '));
 }
 
@@ -861,9 +996,16 @@ function init() {
     flash('secPreview');
     log('Xem trước: ' + current.text);
   };
-  ['size', 'margin', 'paper', 'align', 'vpos', 'upper', 'autofit', 'showTravel'].forEach(id =>
-    $(id).addEventListener('input', () => { saveSettings(); updatePreview(); if (id !== 'showTravel') invalidateGcode(); }));
-  ['feed', 'home', 'park'].forEach(id => $(id).addEventListener('input', () => { saveSettings(); invalidateGcode(); }));
+  ['size', 'margin', 'paper', 'align', 'vpos', 'upper', 'autofit', 'showTravel', 'useZone', 'zx0', 'zx1', 'zy0', 'zy1', 'zoneEditOn'].forEach(id =>
+    $(id).addEventListener('input', () => { saveSettings(); updateZoneBar(); updatePreview(); if (id !== 'showTravel' && id !== 'zoneEditOn') invalidateGcode(); }));
+  const cv = $('cv');
+  cv.addEventListener('pointerdown', zoneDown);
+  cv.addEventListener('pointermove', zoneMove);
+  cv.addEventListener('pointerup', zoneUp);
+  cv.addEventListener('pointercancel', zoneUp);
+  $('btnZoneReset').onclick = resetZone;
+  updateZoneBar();
+  ['feed', 'home', 'park', 'fw'].forEach(id => $(id).addEventListener('input', () => { saveSettings(); invalidateGcode(); }));
   $('btnGen').onclick = generate;
   $('btnDownload').onclick = download;
   $('btnRun').onclick = () => { if (gcodeLines && startJob(gcodeLines, 'Viết "' + current.text + '"')) log('Bắt đầu gửi G-code...'); };
