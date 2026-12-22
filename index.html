@@ -5,171 +5,881 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Robot viết chữ</title>
 <style>
-:root{--bg:#f2f5f8;--card:#fff;--ink:#14202b;--muted:#5b6b78;--acc:#1f6feb;--ok:#1a7f37;--err:#c62828}
-*{box-sizing:border-box}
-body{margin:0;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink)}
-main{max-width:480px;margin:0 auto;padding:20px 16px 40px}
-h1{font-size:24px;margin:0 0 14px}
-.warn{display:none;background:#fff3cd;border-radius:10px;padding:10px 12px;margin-bottom:14px;font-size:14px}
-.status{display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:10px;background:var(--card);margin-bottom:14px}
-.dot{width:12px;height:12px;border-radius:50%;background:#aab4bd;flex:none}
-.dot.on{background:var(--ok)}
-button{width:100%;min-height:52px;border:0;border-radius:12px;font:600 17px/1.2 inherit;cursor:pointer;margin-bottom:12px}
-#btnConnect{background:#dfe6ee;color:var(--ink)}
-#btnMic{background:var(--acc);color:#fff;min-height:76px;font-size:20px}
-#btnMic.listening{background:var(--err)}
-#btnSend{background:var(--ok);color:#fff}
-button:disabled{opacity:.45;cursor:not-allowed}
-label{display:block;font-size:14px;color:var(--muted);margin-bottom:4px}
-textarea{width:100%;min-height:90px;font:20px/1.4 inherit;padding:12px;border:2px solid #cdd6df;border-radius:12px;margin-bottom:12px;resize:vertical}
-textarea:focus{outline:none;border-color:var(--acc)}
-.lang{display:flex;gap:8px;margin-bottom:12px}
-.lang label{flex:1;margin:0;display:flex;align-items:center;justify-content:center;gap:6px;min-height:46px;border-radius:12px;background:var(--card);border:2px solid #cdd6df;color:var(--ink);font-size:16px;cursor:pointer}
-.lang label:has(input:checked){border-color:var(--acc);background:#e8f0fe}
-#log{font:13px/1.45 ui-monospace,Consolas,monospace;background:#0f1720;color:#cfe3f5;border-radius:10px;padding:10px;height:150px;overflow-y:auto;white-space:pre-wrap}
+  :root { --blue:#4a6fe3; --green:#3f9d5a; --red:#d64545; --gray:#e7eaf0; --line:#d8dce5; --text:#1f2430; --muted:#646b7a; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:#f4f5f8; color:var(--text); font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; font-size:15px; }
+  main { max-width: 1280px; margin: 0 auto; padding: 16px; }
+
+  /* ---- thanh tren ---- */
+  header { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:14px; }
+  h1 { font-size:24px; margin:0; flex:1; }
+  .pill { display:flex; align-items:center; gap:8px; background:#fff; border:1px solid var(--line); border-radius:999px; padding:7px 14px; font-size:14px; }
+  .dot { width:10px; height:10px; border-radius:50%; background:#a3a9b5; flex:none; }
+  .dot.on { background:#2fb35a; } .dot.wait { background:#e5a82b; }
+
+  /* ---- bo cuc 2 cot ---- */
+  .layout { display:grid; grid-template-columns: minmax(300px, 380px) 1fr; gap:16px; align-items:start; }
+  .col { display:flex; flex-direction:column; gap:14px; min-width:0; }
+  .col.left { position:sticky; top:16px; }
+  .log { height:220px; }
+  @media (max-width: 900px) {
+    .layout { grid-template-columns: 1fr; gap:14px; }
+    .col { display:contents; }                       /* tren dien thoai: xep lai thu tu tung khoi */
+    #cardInput { order:1; } #secPreview { order:2; } #secGcode { order:3; } #log { order:4; height:160px; }
+    .actions .btn { font-size:14px; padding:12px 6px; }
+  }
+  .card { background:#fff; border-radius:14px; padding:14px; box-shadow:0 1px 3px rgba(0,0,0,.06); }
+  .card h2 { font-size:15px; margin:0 0 10px; color:var(--muted); font-weight:600; text-transform:none; }
+
+  /* ---- nut ---- */
+  button { font-family:inherit; cursor:pointer; }
+  .btn { border:0; border-radius:10px; padding:10px 14px; font-size:15px; color:#fff; background:var(--blue); }
+  .btn:disabled { opacity:.45; cursor:not-allowed; }
+  .btn.green { background:var(--green); } .btn.red { background:var(--red); }
+  .btn.ghost { background:var(--gray); color:var(--text); }
+  .btn.sm { padding:6px 10px; font-size:13px; border-radius:8px; }
+  .btn.block { display:block; width:100%; }
+  .btn.mic { font-size:20px; padding:16px; }
+  .btn.mic.listening { background:#d6455f; animation: pulse 1.2s infinite; }
+  @keyframes pulse { 50% { opacity:.75; } }
+
+  /* ---- chon ngon ngu (dang nut gop) ---- */
+  .seg { display:grid; grid-template-columns:1fr 1fr; background:var(--gray); border-radius:10px; padding:3px; margin-bottom:10px; }
+  .seg label { text-align:center; padding:7px; border-radius:8px; font-size:14px; cursor:pointer; color:var(--muted); }
+  .seg input { display:none; }
+  .seg label:has(input:checked) { background:#fff; color:var(--blue); font-weight:600; box-shadow:0 1px 2px rgba(0,0,0,.1); }
+
+  textarea#txt { width:100%; border:1.5px solid var(--line); border-radius:10px; padding:10px 12px; font-size:18px; font-family:inherit; resize:vertical; min-height:76px; margin:10px 0; }
+  textarea#txt:focus { outline:none; border-color:var(--blue); }
+
+  /* ---- tuy chinh (thu gon) ---- */
+  details { border-top:1px solid #eef0f4; margin-top:12px; padding-top:8px; }
+  summary { cursor:pointer; font-size:13px; color:var(--muted); padding:4px 0; user-select:none; }
+  .opts { display:grid; grid-template-columns:1fr 1fr; gap:8px 10px; margin-top:8px; }
+  .opts label { display:flex; flex-direction:column; gap:3px; font-size:12px; color:var(--muted); }
+  .opts input[type=number], .opts select, .inline input[type=number] { font-size:14px; padding:6px 8px; border:1px solid #cfd4de; border-radius:7px; font-family:inherit; width:100%; }
+  .opts .check { flex-direction:row; align-items:center; gap:6px; font-size:13px; color:var(--text); }
+  .check input { width:16px; height:16px; margin:0; }
+
+  /* ---- xem truoc ---- */
+  canvas { width:100%; display:block; background:#eef0f4; border-radius:10px; margin:0 auto; }
+  .info { font-size:12.5px; color:var(--muted); margin-top:8px; line-height:1.5; }
+  .warn { color:#b35c00; }
+
+  /* ---- thanh lenh ---- */
+  .actions { display:grid; grid-template-columns: 1fr 1.4fr auto; gap:8px; }
+  .actions .btn { padding:12px 10px; font-size:15px; }
+  progress { width:100%; height:10px; margin-top:10px; accent-color: var(--green); }
+  .inline { display:flex; align-items:center; gap:14px; flex-wrap:wrap; margin-top:10px; font-size:13px; color:var(--muted); }
+  .inline label { display:flex; align-items:center; gap:6px; }
+  .inline input[type=number] { width:80px; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+  .cmdrow { display:flex; gap:6px; margin-top:8px; }
+  .cmdrow input { flex:1; min-width:0; font-size:14px; padding:7px 10px; border:1px solid #cfd4de; border-radius:8px; font-family: ui-monospace, Consolas, monospace; }
+  #gcode { width:100%; font-family: ui-monospace, Consolas, monospace; font-size:12px; height:170px; border:1px solid var(--line); border-radius:8px; padding:8px; margin-top:8px; resize:vertical; }
+
+  .log { background:#111827; color:#e5e7eb; border-radius:12px; padding:10px 12px; font-family: ui-monospace, Consolas, monospace; font-size:12.5px; overflow-y:auto; white-space:pre-wrap; }
+  .flash { animation: flash 0.9s; }
+  @keyframes flash { 0% { box-shadow:0 0 0 3px rgba(63,157,90,.6); } 100% { box-shadow:0 1px 3px rgba(0,0,0,.06); } }
 </style>
 </head>
 <body>
 <main>
-  <h1>Robot viết chữ</h1>
-  <div class="warn" id="warn"></div>
+  <header>
+    <h1>Robot viết chữ</h1>
+    <div class="pill"><span class="dot" id="dot"></span><span id="statusText">Chưa kết nối</span></div>
+    <button class="btn sm" id="btnConnect">Kết nối robot (BLE)</button>
+  </header>
 
-  <div class="status"><span class="dot" id="dot"></span><span id="stat">Chưa kết nối</span></div>
-  <button id="btnConnect">Kết nối robot (BLE)</button>
+  <div class="layout">
+    <!-- ================= COT TRAI: NHAP CHU ================= -->
+    <div class="col left">
+      <div class="card" id="cardInput">
+        <div class="seg">
+          <label><input type="radio" name="lang" value="vi-VN" checked>Tiếng Việt</label>
+          <label><input type="radio" name="lang" value="en-US">English</label>
+        </div>
+        <button class="btn block mic" id="btnMic">🎤 Bấm để nói</button>
+        <textarea id="txt" placeholder="Chữ cần viết (sửa tay được nếu nghe sai)&#10;Ví dụ: Nguyễn Văn A"></textarea>
+        <button class="btn block green" id="btnSend" disabled>Gửi cho robot</button>
 
-  <div class="lang">
-    <label><input type="radio" name="lang" value="vi-VN" checked> Tiếng Việt</label>
-    <label><input type="radio" name="lang" value="en-US"> English</label>
+        <details id="optBox">
+          <summary>Tùy chỉnh chữ và khổ giấy</summary>
+          <div class="opts">
+            <label>Cỡ chữ (mm)<input type="number" id="size" value="20" min="4" max="80" step="1"></label>
+            <label>Lề giấy (mm)<input type="number" id="margin" value="15" min="0" max="60" step="1"></label>
+            <label>Khổ giấy
+              <select id="paper">
+                <option value="297x210">A4 ngang</option>
+                <option value="210x297">A4 dọc</option>
+                <option value="210x148">A5 ngang</option>
+              </select></label>
+            <label>Căn ngang
+              <select id="align"><option value="center">Giữa</option><option value="left">Trái</option><option value="right">Phải</option></select></label>
+            <label>Vị trí dọc
+              <select id="vpos"><option value="middle">Giữa trang</option><option value="top">Sát lề trên</option><option value="bottom">Sát lề dưới</option></select></label>
+            <label class="check"><input type="checkbox" id="upper"> IN HOA</label>
+            <label class="check"><input type="checkbox" id="autofit" checked> Tự thu nhỏ</label>
+            <label class="check"><input type="checkbox" id="showTravel"> Đường nhấc bút</label>
+          </div>
+        </details>
+      </div>
+
+      <div class="log" id="log"></div>
+    </div>
+
+    <!-- ================= COT PHAI: XEM TRUOC & GUI ================= -->
+    <div class="col">
+      <div class="card" id="secPreview">
+        <h2>Xem trước trên khổ giấy</h2>
+        <canvas id="cv"></canvas>
+        <div class="info" id="pvInfo">Nhập hoặc nói chữ cần viết rồi bấm "Gửi cho robot".</div>
+      </div>
+
+      <div class="card" id="secGcode">
+        <h2>G-code và gửi lệnh</h2>
+        <div class="actions">
+          <button class="btn" id="btnGen">Chuyển G-code</button>
+          <button class="btn green" id="btnRun" disabled>▶ Gửi G-code</button>
+          <button class="btn red" id="btnStop">■ Dừng</button>
+        </div>
+        <progress id="prog" value="0" max="100"></progress>
+        <div class="info" id="progText">Chưa gửi.</div>
+        <div class="info" id="gcInfo"></div>
+
+        <div class="inline">
+          <label>Tốc độ F <input type="number" id="feed" value="1500" min="100" max="6000" step="100"></label>
+          <label class="check"><input type="checkbox" id="home"> Home trước khi viết</label>
+          <label class="check"><input type="checkbox" id="park" checked> Xong về (0,0)</label>
+        </div>
+
+        <details>
+          <summary id="gcSummary">Xem G-code</summary>
+          <textarea id="gcode" readonly spellcheck="false"></textarea>
+          <button class="btn sm ghost" id="btnDownload">Tải file .gcode</button>
+        </details>
+
+        <details>
+          <summary>Lệnh nhanh</summary>
+          <div class="chips">
+            <button class="btn sm ghost" data-cmd="G28">Home</button>
+            <button class="btn sm ghost" data-cmd="M11">Nhấc bút</button>
+            <button class="btn sm ghost" data-cmd="M10">Hạ bút</button>
+            <button class="btn sm ghost" data-cmd="M114">Vị trí</button>
+            <button class="btn sm ghost" data-cmd="G0 Z1|G0 X0 Y0">Về gốc giấy</button>
+          </div>
+          <div class="cmdrow">
+            <input id="cmd" placeholder="Gõ lệnh, ví dụ G1 X50 Y50" autocomplete="off">
+            <button class="btn sm" id="btnCmd">Gửi</button>
+          </div>
+        </details>
+      </div>
+    </div>
   </div>
-  <button id="btnMic">Bấm để nói</button>
-
-  <label for="txt">Chữ cần viết (sửa tay được nếu nghe sai)</label>
-  <textarea id="txt" placeholder="Ví dụ: Nguyễn Văn A"></textarea>
-  <button id="btnSend" disabled>Gửi cho robot</button>
-
-  <div id="log"></div>
 </main>
 
+<!-- ================= BO CHU NET DON ================= -->
 <script>
-{
-  // Phải trùng với UUID trong code ESP32
-  const SERVICE = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
-  const RX      = '6e400002-b5a3-f393-e0a9-e50e24dcca9e'; // web -> ESP32
-  const TX      = '6e400003-b5a3-f393-e0a9-e50e24dcca9e'; // ESP32 -> web
-  const TEN_ROBOT = 'ROBOT_VIET';
-  const CHUNK = 20;   // BLE mặc định gửi tối đa 20 byte mỗi gói
+/*
+  BO CHU NET DON (single-stroke) cho robot viet - dung chung tieng Viet & tieng Anh
+  ---------------------------------------------------------------------------------
+  Don vi thiet ke: chu hoa cao 8, chu thuong cao 5 (x-height), phan tren b d h k l cao 8,
+  phan duoi g j p q y xuong -3. Duong chan chu (baseline) y = 0.
+  Moi chu = danh sach NET; moi net = danh sach diem [x, y]; but ha xuong o diem dau,
+  di qua cac diem, roi nhac len o diem cuoi.
 
-  const $ = id => document.getElementById(id);
-  let device = null, rxChar = null;
+  Dau tieng Viet: dung String.normalize('NFD') tach chu goc + dau:
+    mu (U+0302) â ê ô | trang (U+0306) ă | moc (U+031B) ơ ư
+    huyen (U+0300) sac (U+0301) hoi (U+0309) nga (U+0303) nang (U+0323)
+  đ / Đ la chu rieng.
 
-  function log(m){
-    const t = new Date().toLocaleTimeString('vi-VN');
-    $('log').textContent += '[' + t + '] ' + m + '\n';
-    $('log').scrollTop = $('log').scrollHeight;
-  }
+  Ham chinh:
+    textToStrokes(text, opts) -> { strokes: [[ [x,y],... ], ...], width, height, lines }
+      opts.size        : chieu cao chu hoa (mm), mac dinh 20
+      opts.letterGap   : khoang cach giua 2 chu (theo don vi thiet ke), mac dinh 1.7
+      opts.wordGap     : do rong dau cach, mac dinh 3.5
+      opts.lineGap     : khoang cach dong (lan chieu cao chu hoa), mac dinh 2.0
+      opts.maxWidth    : chieu rong toi da 1 dong (mm) -> tu xuong dong o dau cach
+      opts.align       : 'left' | 'center' | 'right'
+    Toa do tra ve (mm): goc (0,0) o duoi-trai cua khoi chu, y huong len tren.
+*/
+(function (root) {
+  'use strict';
 
-  function setConn(on){
-    $('dot').classList.toggle('on', on);
-    $('stat').textContent = on ? 'Đã kết nối: ' + (device && device.name ? device.name : 'robot') : 'Chưa kết nối';
-    $('btnSend').disabled = !on;
-    $('btnConnect').textContent = on ? 'Ngắt kết nối' : 'Kết nối robot (BLE)';
-  }
-
-  // Kiểm tra trình duyệt
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  const warns = [];
-  if (!window.isSecureContext) warns.push('Trang phải mở bằng https:// hoặc http://localhost thì mới dùng được Bluetooth và micro.');
-  if (!navigator.bluetooth) warns.push('Trình duyệt này không có Web Bluetooth. Dùng Chrome hoặc Edge trên Android / Windows / Mac (iPhone không dùng được).');
-  if (!SR) warns.push('Trình duyệt này không có nhận dạng giọng nói. Dùng Chrome.');
-  if (warns.length){ $('warn').style.display = 'block'; $('warn').textContent = warns.join(' '); }
-
-  // ---------- Kết nối BLE ----------
-  $('btnConnect').addEventListener('click', async () => {
-    if (device && device.gatt.connected){ device.gatt.disconnect(); return; }
-    if (!navigator.bluetooth){ log('Không có Web Bluetooth'); return; }
-    try {
-      log('Đang tìm robot...');
-      device = await navigator.bluetooth.requestDevice({
-        filters: [{ services: [SERVICE] }, { name: TEN_ROBOT }],
-        optionalServices: [SERVICE]
-      });
-      device.addEventListener('gattserverdisconnected', () => {
-        rxChar = null; setConn(false); log('Đã ngắt kết nối');
-      });
-      const server = await device.gatt.connect();
-      const svc = await server.getPrimaryService(SERVICE);
-      rxChar = await svc.getCharacteristic(RX);
-      const txChar = await svc.getCharacteristic(TX);
-      await txChar.startNotifications();
-      txChar.addEventListener('characteristicvaluechanged', e => {
-        log('Robot: ' + new TextDecoder().decode(e.target.value).trim());
-      });
-      setConn(true);
-      log('Kết nối thành công');
-    } catch (e) {
-      log('Lỗi kết nối: ' + e.message);
+  // ---------- cong cu ve ----------
+  function arc(cx, cy, rx, ry, a0, a1) {          // goc theo do, a1 < a0 = quay chieu kim dong ho
+    const n = Math.max(6, Math.ceil(Math.abs(a1 - a0) / 8));
+    const pts = [];
+    for (let i = 0; i <= n; i++) {
+      const a = (a0 + (a1 - a0) * i / n) * Math.PI / 180;
+      pts.push([cx + rx * Math.cos(a), cy + ry * Math.sin(a)]);
     }
-  });
+    return pts;
+  }
+  function S(...parts) {                           // ghep doan thang/cung thanh 1 net
+    const out = [];
+    for (const p of parts) {
+      if (typeof p[0] === 'number') out.push(p);
+      else for (const q of p) out.push(q);
+    }
+    return out;
+  }
+  function ell(cx, cy, rx, ry, start) { return arc(cx, cy, rx, ry, start || 90, (start || 90) + 360); }
 
-  // ---------- Nhận dạng giọng nói ----------
-  const loiGiongNoi = {
-    'not-allowed': 'chưa cho phép dùng micro',
-    'no-speech': 'không nghe thấy tiếng nói',
-    'network': 'cần có internet để nhận dạng',
-    'audio-capture': 'không tìm thấy micro'
+  const G = {};
+  // w: be rong chu; top: dinh chu (de dat dau); ax: vi tri x dat dau; hx/hy: vi tri dau moc (ơ ư)
+  function def(ch, w, strokes, o) { G[ch] = Object.assign({ w, s: strokes, top: 5, ax: w / 2 }, o || {}); }
+
+  // ================= CHU HOA (cao 8) =================
+  const U = { top: 8 };
+  def('A', 6.0, [[[0, 0], [3, 8], [6, 0]], [[1.1, 3], [4.9, 3]]], U);
+  def('B', 5.6, [S([0, 0], [0, 8], [3.2, 8], arc(3.2, 6.1, 1.9, 1.9, 90, -90), [0, 4.2]),
+                 S([3.4, 4.2], arc(3.4, 2.1, 2.1, 2.1, 90, -90), [0, 0])], U);
+  def('C', 6.2, [arc(3.3, 4, 3.3, 4, 45, 315)], U);
+  def('D', 6.0, [S([0, 0], [0, 8], [2.6, 8], arc(2.6, 4, 3.3, 4, 90, -90), [0, 0])], U);
+  def('E', 5.2, [[[5.2, 8], [0, 8], [0, 0], [5.2, 0]], [[0, 4.2], [4.2, 4.2]]], U);
+  def('F', 5.0, [[[5.0, 8], [0, 8], [0, 0]], [[0, 4.2], [4.0, 4.2]]], U);
+  def('G', 6.6, [S(arc(3.3, 4, 3.3, 4, 45, 360), [3.6, 4])], U);
+  def('H', 5.6, [[[0, 0], [0, 8]], [[5.6, 0], [5.6, 8]], [[0, 4.2], [5.6, 4.2]]], U);
+  def('I', 0.0, [[[0, 0], [0, 8]]], Object.assign({ ax: 0 }, U));
+  def('J', 4.6, [S([4.6, 8], [4.6, 2.3], arc(2.3, 2.3, 2.3, 2.3, 0, -180))], U);
+  def('K', 5.4, [[[0, 0], [0, 8]], [[5.2, 8], [0, 2.8]], [[1.7, 4.6], [5.4, 0]]], U);
+  def('L', 4.8, [[[0, 8], [0, 0], [4.8, 0]]], U);
+  def('M', 7.0, [[[0, 0], [0, 8], [3.5, 2.4], [7, 8], [7, 0]]], U);
+  def('N', 5.8, [[[0, 0], [0, 8], [5.8, 0], [5.8, 8]]], U);
+  def('O', 6.6, [ell(3.3, 4, 3.3, 4)], Object.assign({ hx: 5.6, hy: 7.0 }, U));
+  def('P', 5.4, [S([0, 0], [0, 8], [3.3, 8], arc(3.3, 6, 2.1, 2.0, 90, -90), [0, 4])], U);
+  def('Q', 6.6, [ell(3.3, 4, 3.3, 4), [[3.9, 1.8], [6.8, -0.8]]], U);
+  def('R', 5.6, [S([0, 0], [0, 8], [3.3, 8], arc(3.3, 6, 2.1, 2.0, 90, -90), [0, 4]), [[2.8, 4], [5.6, 0]]], U);
+  def('S', 5.6, [S(arc(2.8, 6.0, 2.6, 2.0, 30, 270), arc(2.8, 2.0, 2.8, 2.0, 90, -150))], U);
+  def('T', 6.0, [[[0, 8], [6, 8]], [[3, 8], [3, 0]]], U);
+  def('U', 5.8, [S([0, 8], [0, 2.9], arc(2.9, 2.9, 2.9, 2.9, 180, 360), [5.8, 8])], Object.assign({ hx: 5.8, hy: 7.4 }, U));
+  def('V', 6.0, [[[0, 8], [3, 0], [6, 8]]], U);
+  def('W', 8.4, [[[0, 8], [2.0, 0], [4.2, 6.4], [6.4, 0], [8.4, 8]]], U);
+  def('X', 5.8, [[[0, 8], [5.8, 0]], [[5.8, 8], [0, 0]]], U);
+  def('Y', 6.0, [[[0, 8], [3, 4], [6, 8]], [[3, 4], [3, 0]]], U);
+  def('Z', 5.6, [[[0, 8], [5.6, 8], [0, 0], [5.6, 0]]], U);
+  def('Đ', 6.9, [S([0.9, 0], [0.9, 8], [3.5, 8], arc(3.5, 4, 3.4, 4, 90, -90), [0.9, 0]), [[0, 4.2], [2.6, 4.2]]], Object.assign({ ax: 3.5 }, U));
+
+  // ================= CHU THUONG (x-height 5) =================
+  def('a', 4.6, [ell(2.3, 2.5, 2.3, 2.5, 0), [[4.6, 5], [4.6, 0]]], { ax: 2.3 });
+  def('b', 4.6, [[[0, 8], [0, 0]], ell(2.3, 2.5, 2.3, 2.5, 180)], { top: 8, ax: 2.3 });
+  def('c', 4.4, [arc(2.4, 2.5, 2.4, 2.5, 40, 320)], { ax: 2.3 });
+  def('d', 4.6, [ell(2.3, 2.5, 2.3, 2.5, 0), [[4.6, 8], [4.6, 0]]], { top: 8, ax: 2.3 });
+  def('đ', 5.8, [ell(2.3, 2.5, 2.3, 2.5, 0), [[4.6, 8], [4.6, 0]], [[3.0, 6.6], [5.8, 6.6]]], { top: 8, ax: 2.3 });
+  def('e', 4.8, [S([0.05, 2.6], [4.8, 2.6], arc(2.4, 2.5, 2.4, 2.5, 0, 320))], { ax: 2.4 });
+  def('f', 3.6, [S(arc(2.4, 6.7, 1.2, 1.3, 30, 180), [1.2, 0]), [[0, 5], [3.0, 5]]], { top: 8, ax: 1.4 });
+  def('g', 4.6, [ell(2.3, 2.5, 2.3, 2.5, 0), S([4.6, 5], [4.6, -1.2], arc(2.4, -1.2, 2.2, 1.8, 0, -160))], { ax: 2.3 });
+  def('h', 4.4, [[[0, 8], [0, 0]], S([0, 2.6], arc(2.2, 2.7, 2.2, 2.3, 180, 0), [4.4, 0])], { top: 8, ax: 2.2 });
+  def('i', 0.0, [[[0, 5], [0, 0]], [[0, 6.8], [0, 7.1]]], { ax: 0, dot: 1 });
+  def('j', 2.2, [S([2.2, 5], [2.2, -1.7], arc(1.0, -1.7, 1.2, 1.3, 0, -180)), [[2.2, 6.8], [2.2, 7.1]]], { ax: 2.2, dot: 1 });
+  def('k', 4.2, [[[0, 8], [0, 0]], [[4.0, 5], [0, 1.8]], [[1.4, 2.9], [4.2, 0]]], { top: 8, ax: 2.0 });
+  def('l', 0.0, [[[0, 8], [0, 0]]], { top: 8, ax: 0 });
+  def('m', 6.6, [[[0, 5], [0, 0]], S([0, 3.0], arc(1.65, 3.2, 1.65, 1.8, 180, 0), [3.3, 0]),
+                 S([3.3, 3.2], arc(4.95, 3.2, 1.65, 1.8, 180, 0), [6.6, 0])], { ax: 3.3 });
+  def('n', 4.4, [[[0, 5], [0, 0]], S([0, 2.6], arc(2.2, 2.7, 2.2, 2.3, 180, 0), [4.4, 0])], { ax: 2.2 });
+  def('o', 4.8, [ell(2.4, 2.5, 2.4, 2.5)], { ax: 2.4, hx: 4.2, hy: 4.4 });
+  def('p', 4.6, [[[0, 5], [0, -3]], ell(2.3, 2.5, 2.3, 2.5, 180)], { ax: 2.3 });
+  def('q', 4.6, [ell(2.3, 2.5, 2.3, 2.5, 0), [[4.6, 5], [4.6, -3]]], { ax: 2.3 });
+  def('r', 3.4, [[[0, 5], [0, 0]], S([0, 2.6], arc(2.2, 2.6, 2.2, 2.2, 180, 55))], { ax: 1.4 });
+  def('s', 3.8, [S(arc(1.9, 3.75, 1.8, 1.25, 30, 270), arc(1.9, 1.25, 1.9, 1.25, 90, -150))], { ax: 1.9 });
+  def('t', 3.2, [S([1.2, 7], [1.2, 1.0], arc(2.2, 1.0, 1.0, 1.0, 180, 300)), [[0, 5], [3.0, 5]]], { top: 7, ax: 1.2 });
+  def('u', 4.4, [S([0, 5], [0, 2.2], arc(2.2, 2.2, 2.2, 2.2, 180, 360), [4.4, 5]), [[4.4, 5], [4.4, 0]]], { ax: 2.2, hx: 4.4, hy: 4.6 });
+  def('v', 4.6, [[[0, 5], [2.3, 0], [4.6, 5]]], { ax: 2.3 });
+  def('w', 6.4, [[[0, 5], [1.6, 0], [3.2, 4], [4.8, 0], [6.4, 5]]], { ax: 3.2 });
+  def('x', 4.4, [[[0, 5], [4.4, 0]], [[4.4, 5], [0, 0]]], { ax: 2.2 });
+  def('y', 4.6, [[[0, 5], [2.3, 0]], [[4.6, 5], [1.3, -3]]], { ax: 2.3, belowX: 3.6 });
+  def('z', 4.4, [[[0, 5], [4.4, 5], [0, 0], [4.4, 0]]], { ax: 2.2 });
+
+  // ================= SO (cao 8) =================
+  const N = { top: 8 };
+  def('0', 5.0, [ell(2.5, 4, 2.5, 4)], N);
+  def('1', 2.6, [[[0, 6.4], [2.0, 8], [2.0, 0]]], N);
+  def('2', 5.0, [S(arc(2.5, 5.6, 2.4, 2.4, 160, -35), [0, 0], [5, 0])], N);
+  def('3', 5.0, [S(arc(2.4, 6.0, 2.2, 2.0, 150, -90), arc(2.4, 2.1, 2.5, 2.1, 90, -150))], N);
+  def('4', 5.2, [[[3.8, 0], [3.8, 8], [0, 2.4], [5.2, 2.4]]], N);
+  def('5', 5.0, [S([4.6, 8], [0.7, 8], [0.4, 4.3], arc(2.5, 2.6, 2.5, 2.6, 140, -150))], N);
+  def('6', 5.0, [S(arc(3.1, 3.0, 3.1, 5.0, 60, 180), arc(2.5, 2.5, 2.5, 2.5, 180, 540))], N);
+  def('7', 5.0, [[[0, 8], [5, 8], [1.6, 0]]], N);
+  def('8', 5.0, [ell(2.5, 6.1, 2.0, 1.9, -90), ell(2.5, 2.2, 2.4, 2.2, 90)], N);
+  def('9', 5.0, [S(arc(2.5, 5.5, 2.5, 2.5, 0, 360), arc(1.9, 5.5, 3.1, 5.5, 0, -118))], N);
+
+  // ================= DAU CAU =================
+  def('.', 0.0, [[[0, 0], [0, 0.3]]], { ax: 0 });
+  def(',', 0.6, [[[0.6, 0.4], [0, -1.2]]], { ax: 0.3 });
+  def(':', 0.0, [[[0, 0], [0, 0.3]], [[0, 4.2], [0, 4.5]]], { ax: 0 });
+  def(';', 0.6, [[[0.6, 0.4], [0, -1.2]], [[0.6, 4.2], [0.6, 4.5]]], { ax: 0.3 });
+  def('-', 3.0, [[[0, 3], [3, 3]]], {});
+  def('!', 0.0, [[[0, 8], [0, 2.2]], [[0, 0], [0, 0.3]]], { top: 8, ax: 0 });
+  def('?', 4.4, [S(arc(2.2, 6, 2.2, 2.0, 160, -60), [2.2, 2.4]), [[2.2, 0], [2.2, 0.3]]], { top: 8 });
+  def("'", 0.0, [[[0, 8], [0, 6]]], { top: 8, ax: 0 });
+  def('"', 1.4, [[[0, 8], [0, 6]], [[1.4, 8], [1.4, 6]]], { top: 8 });
+  def('/', 4.0, [[[0, -1], [4, 9]]], { top: 8 });
+  def('(', 1.8, [arc(3.6, 3.5, 3.6, 5.5, 140, 220)], { top: 8 });
+  def(')', 1.8, [arc(-1.8, 3.5, 3.6, 5.5, 40, -40)], { top: 8 });
+  def('+', 4.4, [[[0, 3], [4.4, 3]], [[2.2, 0.8], [2.2, 5.2]]], {});
+  def('=', 4.4, [[[0, 2], [4.4, 2]], [[0, 4], [4.4, 4]]], {});
+
+  // ================= DAU TIENG VIET (toa do quanh diem neo 0,0) =================
+  const MARK = {
+    '\u0301': { up: 1, h: 1.6, s: [[[-0.5, 0], [0.8, 1.6]]] },                        // sac
+    '\u0300': { up: 1, h: 1.6, s: [[[-0.8, 1.6], [0.5, 0]]] },                        // huyen
+    '\u0309': { up: 1, h: 1.9, s: [S(arc(0, 1.3, 0.65, 0.6, 150, -90), [0, 0.2])] },  // hoi
+    '\u0303': { up: 1, h: 1.0, s: [Array.from({ length: 13 }, (_, i) => {             // nga
+                 const t = i / 12; return [-1.3 + 2.6 * t, 0.5 + 0.5 * Math.sin(t * 2 * Math.PI)]; })] },
+    '\u0302': { hat: 1, h: 1.4, s: [[[-1.4, 0], [0, 1.4], [1.4, 0]]] },               // mu
+    '\u0306': { hat: 1, h: 1.2, s: [arc(0, 1.2, 1.3, 1.2, 200, 340)] },               // trang
+    '\u0323': { below: 1, s: [[[0, -1.6], [0, -1.3]]] },                              // nang
+    '\u031B': { horn: 1, s: [[[0, 0], [0.7, 0.3], [1.0, 1.2]]] },                     // moc
   };
-  let rec = null, listening = false;
-  if (SR){
-    rec = new SR();
-    rec.lang = 'vi-VN';
-    rec.interimResults = true;
-    rec.continuous = false;
-    rec.onstart = () => {
-      listening = true;
-      $('btnMic').classList.add('listening');
-      $('btnMic').textContent = 'Đang nghe... (bấm để dừng)';
-    };
-    rec.onend = () => {
-      listening = false;
-      $('btnMic').classList.remove('listening');
-      $('btnMic').textContent = 'Bấm để nói';
-    };
-    rec.onresult = e => {
-      let s = '';
-      for (const r of e.results) s += r[0].transcript;
-      $('txt').value = s;
-      if (e.results[e.results.length - 1].isFinal) log('Nhận dạng: ' + s);
-    };
-    rec.onerror = e => log('Lỗi giọng nói: ' + (loiGiongNoi[e.error] || e.error));
-  }
-  $('btnMic').addEventListener('click', () => {
-    if (!rec){ log('Trình duyệt không hỗ trợ nhận dạng giọng nói'); return; }
-    if (listening) { rec.stop(); return; }
-    $('txt').value = '';
-    rec.lang = document.querySelector('input[name=lang]:checked').value;
-    try { rec.start(); } catch (e) { log('Lỗi: ' + e.message); }
-  });
 
-  // ---------- Gửi chữ cho robot ----------
-  $('btnSend').addEventListener('click', async () => {
-    const s = $('txt').value.trim();
-    if (!s) { log('Chưa có chữ để gửi'); return; }
-    if (!rxChar) { log('Chưa kết nối robot'); return; }
-    const data = new TextEncoder().encode(s + '\n');   // UTF-8, giữ nguyên dấu tiếng Việt
-    $('btnSend').disabled = true;
-    try {
-      for (let i = 0; i < data.length; i += CHUNK){
-        const part = data.slice(i, i + CHUNK);
-        if (rxChar.writeValueWithResponse) await rxChar.writeValueWithResponse(part);
-        else await rxChar.writeValue(part);
-      }
-      log('Đã gửi: ' + s + ' (' + data.length + ' byte)');
-    } catch (e) {
-      log('Lỗi gửi: ' + e.message);
+  // ---------- dung 1 ky tu (chu goc + dau) ----------
+  function buildCluster(base, marks) {
+    let g = G[base];
+    if (!g) g = G[base.toLowerCase()] || G[base.toUpperCase()] || G['?'];
+    const upper = g.top >= 8 && base !== base.toLowerCase();
+    const sc = upper ? 0.85 : 1.0;                       // dau tren chu hoa nho hon chut
+    let strokes = g.s.map(st => st.map(p => [p[0], p[1]]));
+    const hasAbove = marks.some(m => MARK[m] && (MARK[m].up || MARK[m].hat));
+    if (g.dot && hasAbove) strokes = strokes.slice(0, 1);  // i, j co dau thi bo cham
+    let w = g.w;
+    let y = (g.dot && hasAbove ? 5 : g.top) + (upper ? 0.8 : 1.1);
+    const ax = g.ax;
+    // thu tu: moc -> mu/trang -> dau thanh tren -> nang
+    for (const m of marks.filter(m => MARK[m] && MARK[m].horn)) {
+      const hx = g.hx !== undefined ? g.hx : w, hy = g.hy !== undefined ? g.hy : g.top - 0.6;
+      MARK[m].s.forEach(st => strokes.push(st.map(p => [hx + p[0], hy + p[1]])));
+      w = Math.max(w, hx + 1.0);
     }
-    $('btnSend').disabled = !(device && device.gatt.connected);
-  });
+    for (const m of marks.filter(m => MARK[m] && MARK[m].hat)) {
+      MARK[m].s.forEach(st => strokes.push(st.map(p => [ax + p[0] * sc, y + p[1] * sc])));
+      y += MARK[m].h * sc + 0.5;
+    }
+    for (const m of marks.filter(m => MARK[m] && MARK[m].up)) {
+      MARK[m].s.forEach(st => strokes.push(st.map(p => [ax + p[0] * sc, y + p[1] * sc])));
+      y += MARK[m].h * sc + 0.5;
+    }
+    for (const m of marks.filter(m => MARK[m] && MARK[m].below)) {
+      const bx = g.belowX !== undefined ? g.belowX : ax;
+      MARK[m].s.forEach(st => strokes.push(st.map(p => [bx + p[0], p[1]])));
+    }
+    return { w, strokes };
+  }
+
+  // tach chuoi thanh cum (chu goc + cac dau ket hop)
+  function clusters(text) {
+    const out = [];
+    for (const ch of text.normalize('NFD')) {
+      const cp = ch.codePointAt(0);
+      if (cp >= 0x300 && cp <= 0x36F && out.length) out[out.length - 1].marks.push(ch);
+      else out.push({ base: ch, marks: [] });
+    }
+    // dua đ/Đ ve dang chuan (NFD khong tach 2 chu nay)
+    return out;
+  }
+
+  function textToStrokes(text, opts) {
+    opts = Object.assign({ size: 20, letterGap: 1.7, wordGap: 3.5, lineGap: 2.0, maxWidth: Infinity, align: 'center' }, opts || {});
+    const k = opts.size / 8;                              // mm tren 1 don vi (chu hoa cao 8)
+    const words = String(text).replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
+    // dung tung tu
+    const built = words.map(word => {
+      let x = 0; const st = [];
+      for (const c of clusters(word)) {
+        const b = buildCluster(c.base, c.marks);
+        b.strokes.forEach(s => st.push(s.map(p => [p[0] + x, p[1]])));
+        x += b.w + opts.letterGap;
+      }
+      return { w: Math.max(0, x - opts.letterGap), st };
+    });
+    // xuong dong
+    const maxU = opts.maxWidth / k;
+    const lines = []; let cur = [], cw = 0;
+    for (const b of built) {
+      const add = (cur.length ? opts.wordGap : 0) + b.w;
+      if (cur.length && cw + add > maxU) { lines.push({ items: cur, w: cw }); cur = []; cw = 0; }
+      cw += (cur.length ? opts.wordGap : 0) + b.w; cur.push(b);
+    }
+    if (cur.length) lines.push({ items: cur, w: cw });
+    const maxW = Math.max(0, ...lines.map(l => l.w));
+    const lineH = 8 * opts.lineGap;
+    const strokes = [];
+    lines.forEach((ln, li) => {
+      let x = opts.align === 'center' ? (maxW - ln.w) / 2 : opts.align === 'right' ? maxW - ln.w : 0;
+      const yb = (lines.length - 1 - li) * lineH + 3;     // +3: chua cho phan duoi g j p q y
+      ln.items.forEach((b, i) => {
+        if (i) x += opts.wordGap;
+        b.st.forEach(s => strokes.push(s.map(p => [(p[0] + x) * k, (p[1] + yb) * k])));
+        x += b.w;
+      });
+    });
+    const height = ((lines.length - 1) * lineH + 3 + 8 + 4.5) * k;  // tinh ca dau tren chu hoa
+    return { strokes, width: maxW * k, height, lines: lines.length, overflow: maxW > maxU + 1e-6 };
+  }
+
+  const API = { textToStrokes, glyphs: G, marks: MARK, buildCluster };
+  if (typeof module !== 'undefined' && module.exports) module.exports = API;
+  else root.FontNetDon = API;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+
+<!-- ================= UNG DUNG ================= -->
+<script>
+'use strict';
+/* =====================================================================
+   CAU HINH - sua tai day neu ESP32 cua ban dung UUID / ten khac
+   (mac dinh khop voi esp32_ble_bridge.ino: dich vu BLE UART chuan Nordic)
+   ===================================================================== */
+const CFG = {
+  SERVICE: '6e400001-b5a3-f393-e0a9-e50e24dcca9e',
+  RX_CHAR: '6e400002-b5a3-f393-e0a9-e50e24dcca9e',   // trang web GHI lenh vao day
+  TX_CHAR: '6e400003-b5a3-f393-e0a9-e50e24dcca9e',   // robot gui phan hoi (notify)
+  NAME_PREFIX: 'Drawbot',
+  CHUNK: 20,        // byte moi lan ghi BLE (20 = an toan voi moi thiet bi)
+  WINDOW: 600,      // so byte G-code toi da dang "tren duong" chua duoc robot tra ok
+};
+
+const $ = id => document.getElementById(id);
+const enc = new TextEncoder();
+const dec = new TextDecoder();
+
+/* ------------------------------- NHAT KY ------------------------------- */
+function log(msg) {
+  const t = new Date().toTimeString().slice(0, 8);
+  const el = $('log');
+  el.textContent += `[${t}] ${msg}\n`;
+  el.scrollTop = el.scrollHeight;
 }
+
+/* ------------------------------- LUU CAI DAT ------------------------------- */
+const SETTINGS = ['size', 'margin', 'paper', 'align', 'vpos', 'upper', 'autofit', 'showTravel', 'feed', 'home', 'park'];
+function saveSettings() {
+  try {
+    const o = {};
+    SETTINGS.forEach(id => { const e = $(id); o[id] = e.type === 'checkbox' ? e.checked : e.value; });
+    localStorage.setItem('robotVietSettings', JSON.stringify(o));
+  } catch (e) { /* trinh duyet chan luu - bo qua */ }
+}
+function loadSettings() {
+  try {
+    const o = JSON.parse(localStorage.getItem('robotVietSettings') || '{}');
+    SETTINGS.forEach(id => { if (id in o) { const e = $(id); if (e.type === 'checkbox') e.checked = o[id]; else e.value = o[id]; } });
+  } catch (e) { /* bo qua */ }
+}
+
+/* =============================== BLE =============================== */
+let device = null, rxChar = null, txChar = null, connected = false;
+let writeChain = Promise.resolve();
+let rxBuf = '';
+
+function setStatus(state, text) {
+  $('dot').className = 'dot' + (state === 'on' ? ' on' : state === 'wait' ? ' wait' : '');
+  $('statusText').textContent = text;
+  $('btnConnect').textContent = state === 'on' ? 'Ngắt kết nối' : 'Kết nối robot (BLE)';
+  $('btnConnect').className = 'btn sm' + (state === 'on' ? ' ghost' : '');
+  updateButtons();
+}
+
+async function connectBLE() {
+  if (connected) { device.gatt.disconnect(); return; }
+  if (!navigator.bluetooth) { log('Trình duyệt không hỗ trợ Web Bluetooth. Hãy dùng Chrome trên Android hoặc máy tính.'); return; }
+  try {
+    setStatus('wait', 'Đang tìm robot...');
+    log('Đang tìm robot...');
+    device = await navigator.bluetooth.requestDevice({
+      filters: [{ services: [CFG.SERVICE] }, { namePrefix: CFG.NAME_PREFIX }],
+      optionalServices: [CFG.SERVICE],
+    });
+    device.addEventListener('gattserverdisconnected', onDisconnected);
+    const server = await device.gatt.connect();
+    const svc = await server.getPrimaryService(CFG.SERVICE);
+    rxChar = await svc.getCharacteristic(CFG.RX_CHAR);
+    txChar = await svc.getCharacteristic(CFG.TX_CHAR);
+    await txChar.startNotifications();
+    txChar.addEventListener('characteristicvaluechanged', onNotify);
+    connected = true; rxBuf = ''; writeChain = Promise.resolve();
+    setStatus('on', 'Đã kết nối: ' + (device.name || 'robot'));
+    log('Kết nối thành công');
+  } catch (e) {
+    connected = false;
+    setStatus('off', 'Chưa kết nối');
+    log('Lỗi kết nối: ' + e.message);
+  }
+}
+
+function onDisconnected() {
+  connected = false;
+  if (job.running) { job.running = false; log('⚠ Mất kết nối khi đang gửi G-code: dừng gửi.'); }
+  setStatus('off', 'Chưa kết nối');
+  log('Đã ngắt kết nối');
+}
+
+// Ghi chuoi xuong robot, chia goi CHUNK byte, ghi lan luot (BLE chi cho 1 thao tac moi luc)
+function bleWrite(str) {
+  const bytes = enc.encode(str);
+  for (let i = 0; i < bytes.length; i += CFG.CHUNK) {
+    const part = bytes.slice(i, i + CFG.CHUNK);
+    writeChain = writeChain.then(() => rxChar.writeValueWithResponse
+      ? rxChar.writeValueWithResponse(part) : rxChar.writeValue(part));
+  }
+  writeChain = writeChain.catch(e => { log('Lỗi gửi BLE: ' + e.message); });
+  return writeChain;
+}
+
+function onNotify(ev) {
+  rxBuf += dec.decode(ev.target.value);
+  let i;
+  while ((i = rxBuf.indexOf('\n')) >= 0) {
+    const line = rxBuf.slice(0, i).trim();
+    rxBuf = rxBuf.slice(i + 1);
+    if (line) handleRobotLine(line);
+  }
+}
+
+function handleRobotLine(line) {
+  if (line.startsWith('ok')) { onAck(false, line); return; }
+  if (line.startsWith('error')) { log('⚠ Robot: ' + line); onAck(true, line); return; }
+  log('Robot: ' + line);
+}
+
+/* =================== GUI G-CODE TUNG DONG (cho "ok") =================== */
+const job = { lines: [], next: 0, acked: 0, inflight: [], running: false, errors: 0, total: 0, label: '', t0: 0 };
+
+function startJob(lines, label) {
+  if (!connected) { log('Chưa kết nối robot.'); return false; }
+  if (job.running) { log('Robot đang chạy lệnh khác, đợi xong hoặc bấm DỪNG.'); return false; }
+  // bo dong trong va dong chi co chu thich (giam du lieu gui di)
+  const clean = lines.map(l => l.replace(/;.*$/, '').trim()).filter(Boolean);
+  if (!clean.length) return false;
+  Object.assign(job, { lines: clean, next: 0, acked: 0, inflight: [], running: true, errors: 0, total: clean.length, label, t0: Date.now() });
+  updateButtons(); updateProgress();
+  pump();
+  return true;
+}
+
+function pump() {
+  let bytes = job.inflight.reduce((a, b) => a + b, 0);
+  while (job.running && job.next < job.lines.length) {
+    const l = job.lines[job.next] + '\n';
+    const n = enc.encode(l).length;
+    if (job.inflight.length && bytes + n > CFG.WINDOW) break;
+    job.inflight.push(n); bytes += n; job.next++;
+    bleWrite(l);
+  }
+}
+
+function onAck(isErr) {
+  if (!job.running) return;
+  job.inflight.shift();
+  job.acked++;
+  if (isErr) job.errors++;
+  updateProgress();
+  if (job.acked >= job.total) {
+    job.running = false;
+    const s = ((Date.now() - job.t0) / 1000).toFixed(0);
+    log(`Xong: ${job.label} (${job.total} lệnh, ${s} giây${job.errors ? ', ' + job.errors + ' lỗi' : ''})`);
+    updateButtons();
+  } else pump();
+}
+
+async function emergencyStop() {
+  const was = job.running;
+  job.running = false; job.lines = []; job.inflight = [];
+  updateButtons(); updateProgress();
+  if (!connected) { log('Chưa kết nối robot.'); return; }
+  await bleWrite('!');
+  log(was ? '■ Đã gửi lệnh DỪNG KHẨN CẤP, xóa các lệnh đang chờ.' : '■ Đã gửi lệnh DỪNG.');
+}
+
+function updateProgress() {
+  const p = job.total ? Math.round(job.acked * 100 / job.total) : 0;
+  $('prog').value = p;
+  $('progText').textContent = job.total
+    ? `${job.label}: ${job.acked}/${job.total} lệnh (${p}%)` + (job.errors ? ` - ${job.errors} lỗi` : '') + (job.running ? '' : ' - đã dừng/xong')
+    : (connected ? 'Sẵn sàng gửi.' : 'Chưa kết nối robot - bấm "Kết nối robot (BLE)" ở trên.');
+}
+
+/* =============================== GIONG NOI =============================== */
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null, listening = false;
+
+function toggleMic() {
+  if (!SR) { log('Trình duyệt không hỗ trợ nhận dạng giọng nói. Hãy dùng Chrome.'); return; }
+  if (listening && rec) { rec.stop(); return; }
+  rec = new SR();
+  rec.lang = document.querySelector('input[name=lang]:checked').value;
+  rec.interimResults = true;
+  rec.continuous = false;
+  rec.maxAlternatives = 1;
+  rec.onstart = () => { listening = true; $('btnMic').textContent = '🎤 Đang nghe... (bấm để dừng)'; $('btnMic').classList.add('listening'); };
+  rec.onresult = ev => {
+    let fin = '', inter = '';
+    for (let i = ev.resultIndex; i < ev.results.length; i++) {
+      const t = ev.results[i][0].transcript;
+      if (ev.results[i].isFinal) fin += t; else inter += t;
+    }
+    if (inter) $('txt').value = inter;
+    if (fin) { $('txt').value = fin.trim(); log('Nhận dạng: ' + fin.trim()); }
+    onTextChanged();
+  };
+  rec.onerror = ev => {
+    const m = { 'not-allowed': 'chưa cho phép dùng micro', 'no-speech': 'không nghe thấy giọng nói',
+      'network': 'lỗi mạng (nhận dạng giọng nói cần Internet)', 'audio-capture': 'không tìm thấy micro', 'aborted': 'đã hủy' };
+    log('Lỗi giọng nói: ' + (m[ev.error] || ev.error));
+  };
+  rec.onend = () => { listening = false; $('btnMic').textContent = '🎤 Bấm để nói'; $('btnMic').classList.remove('listening'); };
+  try { rec.start(); } catch (e) { log('Lỗi giọng nói: ' + e.message); }
+}
+
+/* =============================== DAN TRANG =============================== */
+let current = null;   // { strokes (mm, toa do giay), size, ... }
+let gcodeLines = null;
+
+function paperSize() { const [w, h] = $('paper').value.split('x').map(Number); return { w, h }; }
+
+function unsupportedChars(text) {
+  const bad = new Set();
+  for (const ch of text.normalize('NFD')) {
+    const cp = ch.codePointAt(0);
+    if (ch === ' ' || (cp >= 0x300 && cp <= 0x36F)) continue;
+    if (!FontNetDon.glyphs[ch]) bad.add(ch);
+  }
+  return [...bad];
+}
+
+function layoutText() {
+  let text = $('txt').value.replace(/\s+/g, ' ').trim();
+  if ($('upper').checked) text = text.toUpperCase();
+  const P = paperSize();
+  const m = Math.max(0, +$('margin').value || 0);
+  const areaW = P.w - 2 * m, areaH = P.h - 2 * m;
+  let size = Math.max(4, +$('size').value || 20);
+  const align = $('align').value;
+  if (!text) { current = { text, strokes: [], size, shrunk: false, outside: false, width: 0, height: 0, lines: 0, paper: P, margin: m, bad: [] }; return current; }
+  let r = FontNetDon.textToStrokes(text, { size, maxWidth: areaW, align });
+  let shrunk = false;
+  if ($('autofit').checked) {
+    while ((r.overflow || r.width > areaW + 1e-6 || r.height > areaH + 1e-6) && size > 4) {
+      size = Math.max(4, size * 0.95); shrunk = true;
+      r = FontNetDon.textToStrokes(text, { size, maxWidth: areaW, align });
+    }
+  }
+  const ox = align === 'left' ? m : align === 'right' ? P.w - m - r.width : (P.w - r.width) / 2;
+  const vpos = $('vpos').value;
+  const oy = vpos === 'top' ? P.h - m - r.height : vpos === 'bottom' ? m : (P.h - r.height) / 2;
+  const strokes = r.strokes.map(s => s.map(p => [p[0] + ox, p[1] + oy]));
+  let outside = false;
+  for (const s of strokes) for (const p of s) if (p[0] < -0.01 || p[1] < -0.01 || p[0] > P.w + 0.01 || p[1] > P.h + 0.01) outside = true;
+  current = { text, strokes, size, shrunk, outside, width: r.width, height: r.height, lines: r.lines, paper: P, margin: m,
+              bad: unsupportedChars(text) };
+  return current;
+}
+
+function strokeStats(strokes) {
+  let draw = 0, travel = 0, last = null;
+  for (const s of strokes) {
+    if (last) travel += Math.hypot(s[0][0] - last[0], s[0][1] - last[1]);
+    for (let i = 1; i < s.length; i++) draw += Math.hypot(s[i][0] - s[i - 1][0], s[i][1] - s[i - 1][1]);
+    last = s[s.length - 1];
+  }
+  return { draw, travel };
+}
+
+/* =============================== VE XEM TRUOC =============================== */
+function drawPreview() {
+  if (!current) return;
+  const cv = $('cv'), P = current.paper;
+  const dpr = window.devicePixelRatio || 1;
+  const pad = 14;                                   // khoang xam quanh to giay (px)
+  const avail = (cv.parentElement.clientWidth - 28) || 760;
+  const maxH = Math.max(260, window.innerHeight * 0.5);   // khong cho khung xem truoc qua cao
+  const cssW = Math.min(avail, (maxH - 2 * pad) * P.w / P.h + 2 * pad);
+  cv.style.width = cssW + 'px';
+  const k = (cssW - 2 * pad) / P.w;                 // px tren mm
+  const cssH = P.h * k + 2 * pad;
+  cv.width = Math.round(cssW * dpr); cv.height = Math.round(cssH * dpr);
+  cv.style.height = cssH + 'px';
+  const c = cv.getContext('2d');
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  c.clearRect(0, 0, cssW, cssH);
+  const X = x => pad + x * k, Y = y => pad + (P.h - y) * k;
+  // to giay + luoi 10 mm
+  c.fillStyle = '#fff'; c.fillRect(X(0), Y(P.h), P.w * k, P.h * k);
+  c.strokeStyle = '#eef1f6'; c.lineWidth = 1;
+  for (let x = 10; x < P.w; x += 10) { c.beginPath(); c.moveTo(X(x), Y(0)); c.lineTo(X(x), Y(P.h)); c.stroke(); }
+  for (let y = 10; y < P.h; y += 10) { c.beginPath(); c.moveTo(X(0), Y(y)); c.lineTo(X(P.w), Y(y)); c.stroke(); }
+  c.strokeStyle = '#9aa3b2'; c.strokeRect(X(0), Y(P.h), P.w * k, P.h * k);
+  const m = current.margin;
+  c.setLineDash([6, 5]); c.strokeStyle = '#c3c9d4';
+  c.strokeRect(X(m), Y(P.h - m), (P.w - 2 * m) * k, (P.h - 2 * m) * k); c.setLineDash([]);
+  // goc toa do
+  c.fillStyle = '#d64545'; c.beginPath(); c.arc(X(0), Y(0), 4, 0, 7); c.fill();
+  c.font = '12px system-ui, Arial'; c.fillText('(0,0)', X(0) + 6, Y(0) - 6);
+  // duong nhac but
+  if ($('showTravel').checked) {
+    c.strokeStyle = '#e5533d'; c.setLineDash([4, 4]); c.lineWidth = 1;
+    let last = null;
+    for (const s of current.strokes) {
+      if (last) { c.beginPath(); c.moveTo(X(last[0]), Y(last[1])); c.lineTo(X(s[0][0]), Y(s[0][1])); c.stroke(); }
+      last = s[s.length - 1];
+    }
+    c.setLineDash([]);
+  }
+  // net chu
+  c.strokeStyle = '#1d2b53'; c.lineWidth = Math.max(1.5, 0.5 * k); c.lineCap = 'round'; c.lineJoin = 'round';
+  for (const s of current.strokes) {
+    c.beginPath();
+    s.forEach((p, i) => i ? c.lineTo(X(p[0]), Y(p[1])) : c.moveTo(X(p[0]), Y(p[1])));
+    c.stroke();
+  }
+}
+
+function updatePreview() {
+  layoutText();
+  drawPreview();
+  const st = strokeStats(current.strokes);
+  const feed = Math.max(100, +$('feed').value || 1500);
+  const estS = st.draw / (feed / 60) + st.travel / 40 + current.strokes.length * 0.5;
+  let html = `Khối chữ: ${current.width.toFixed(1)} × ${current.height.toFixed(1)} mm · cỡ chữ ${current.size.toFixed(1)} mm · ` +
+    `${current.lines} dòng · ${current.strokes.length} nét · ước tính khoảng ${Math.ceil(estS / 60)} phút`;
+  if (current.shrunk) html += `<br><span class="warn">Đã tự thu nhỏ chữ để vừa khổ giấy.</span>`;
+  if (current.outside) html += `<br><span class="warn">⚠ Chữ tràn ra ngoài tờ giấy - hãy giảm cỡ chữ hoặc lề.</span>`;
+  if (current.bad.length) html += `<br><span class="warn">⚠ Bộ chữ chưa có các ký tự: ${current.bad.join(' ')} (sẽ vẽ thành dấu ?)</span>`;
+  if (!current.text) html = 'Nhập hoặc nói chữ cần viết rồi bấm "Gửi cho robot".';
+  $('pvInfo').innerHTML = html;
+}
+
+/* =============================== SINH G-CODE =============================== */
+const f2 = v => { const s = (Math.round(v * 100) / 100).toFixed(2); return s.replace(/\.?0+$/, '') || '0'; };
+
+function buildGcode() {
+  const feed = Math.round(Math.max(100, +$('feed').value || 1500));
+  const out = [];
+  out.push('; Robot viet chu - tao boi trang Robot viet chu');
+  out.push('; Noi dung: ' + current.text);
+  out.push(`; Kho giay ${current.paper.w}x${current.paper.h} mm, co chu ${current.size.toFixed(1)} mm`);
+  out.push('G21');
+  out.push('G90');
+  if ($('home').checked) out.push('G28');
+  out.push('G0 Z1');
+  out.push('G1 F' + feed);
+  let pen = false, last = null;
+  for (const s of current.strokes) {
+    const pts = [];
+    for (const p of s) { if (!pts.length || Math.hypot(p[0] - pts[pts.length - 1][0], p[1] - pts[pts.length - 1][1]) > 0.04) pts.push(p); }
+    if (!pts.length) continue;
+    if (pts.length === 1) pts.push([pts[0][0], pts[0][1] + 0.3]);          // net qua ngan (dau cham)
+    const st = pts[0];
+    if (!(pen && last && Math.hypot(st[0] - last[0], st[1] - last[1]) < 0.05)) {
+      if (pen) out.push('G0 Z1');
+      out.push(`G0 X${f2(st[0])} Y${f2(st[1])}`);
+      out.push('G1 Z0');
+      pen = true;
+    }
+    for (let i = 1; i < pts.length; i++) out.push(`G1 X${f2(pts[i][0])} Y${f2(pts[i][1])}`);
+    last = pts[pts.length - 1];
+  }
+  if (pen) out.push('G0 Z1');
+  if ($('park').checked) out.push('G0 X0 Y0');
+  return out;
+}
+
+function generate() {
+  updatePreview();
+  if (!current || !current.text) { log('Chưa có chữ để chuyển.'); return; }
+  gcodeLines = buildGcode();
+  $('gcode').value = gcodeLines.join('\n');
+  const bytes = enc.encode(gcodeLines.join('\n')).length;
+  const nMove = gcodeLines.filter(l => !l.startsWith(';')).length;
+  $('gcInfo').innerHTML = `${nMove} lệnh · ${(bytes / 1024).toFixed(1)} KB · gốc (0,0) = góc dưới trái tờ giấy` +
+    (current.outside ? ' · <span class="warn">⚠ có điểm nằm ngoài tờ giấy</span>' : '');
+  $('gcSummary').textContent = `Xem G-code (${nMove} lệnh)`;
+  job.total = 0; updateProgress();
+  updateButtons();
+  log(`Đã chuyển sang G-code: ${nMove} lệnh`);
+  flash('secGcode');
+}
+
+function invalidateGcode() {
+  if (!gcodeLines) return;
+  gcodeLines = null;
+  $('gcode').value = '';
+  $('gcSummary').textContent = 'Xem G-code';
+  $('gcInfo').innerHTML = '<span class="warn">Chữ hoặc cài đặt đã thay đổi - bấm "Chuyển sang G-code" lại.</span>';
+  updateButtons();
+}
+
+function download() {
+  if (!gcodeLines) { log('Chưa có G-code. Bấm "Chuyển sang G-code" trước.'); return; }
+  const name = (current.text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D')
+    .replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'chu') + '.gcode';
+  const blob = new Blob([gcodeLines.join('\n') + '\n'], { type: 'text/plain' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  log('Đã tải ' + name);
+}
+
+/* =============================== GIAO DIEN =============================== */
+function updateButtons() {
+  const hasText = $('txt').value.trim().length > 0;
+  $('btnSend').disabled = !hasText;
+  $('btnRun').disabled = !(connected && gcodeLines && !job.running);
+  $('btnGen').disabled = !hasText;
+  $('btnRun').textContent = job.running ? 'Đang gửi...' : '▶ Gửi G-code';
+  $('btnRun').title = connected ? '' : 'Chưa kết nối robot';
+  if (!connected && !job.total) $('progText').textContent = 'Chưa kết nối robot - bấm "Kết nối robot (BLE)" ở trên.';
+  else if (connected && !job.total) $('progText').textContent = 'Sẵn sàng gửi.';
+}
+
+function onTextChanged() {
+  updateButtons();
+  updatePreview();
+  invalidateGcode();
+}
+
+function flash(id) {
+  const el = $(id); el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
+  if (window.innerWidth <= 900) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function sendQuick(cmdStr) {
+  const lines = cmdStr.split('|').map(s => s.trim()).filter(Boolean);
+  if (startJob(lines, 'Lệnh ' + lines.join(', '))) log('Gửi: ' + lines.join(' | '));
+}
+
+function init() {
+  loadSettings();
+  $('btnConnect').onclick = connectBLE;
+  $('btnMic').onclick = toggleMic;
+  $('txt').addEventListener('input', onTextChanged);
+  $('btnSend').onclick = () => {
+    updatePreview();
+    invalidateGcode();
+    flash('secPreview');
+    log('Xem trước: ' + current.text);
+  };
+  ['size', 'margin', 'paper', 'align', 'vpos', 'upper', 'autofit', 'showTravel'].forEach(id =>
+    $(id).addEventListener('input', () => { saveSettings(); updatePreview(); if (id !== 'showTravel') invalidateGcode(); }));
+  ['feed', 'home', 'park'].forEach(id => $(id).addEventListener('input', () => { saveSettings(); invalidateGcode(); }));
+  $('btnGen').onclick = generate;
+  $('btnDownload').onclick = download;
+  $('btnRun').onclick = () => { if (gcodeLines && startJob(gcodeLines, 'Viết "' + current.text + '"')) log('Bắt đầu gửi G-code...'); };
+  $('btnStop').onclick = emergencyStop;
+  document.querySelectorAll('[data-cmd]').forEach(b => b.onclick = () => sendQuick(b.dataset.cmd));
+  $('btnCmd').onclick = () => { const v = $('cmd').value.trim(); if (v) { sendQuick(v); $('cmd').value = ''; } };
+  $('cmd').addEventListener('keydown', e => { if (e.key === 'Enter') $('btnCmd').click(); });
+  window.addEventListener('resize', drawPreview);
+  setStatus('off', 'Chưa kết nối');
+  updatePreview();
+  $('gcInfo').textContent = '';
+  if (!navigator.bluetooth) log('Lưu ý: trình duyệt này không có Web Bluetooth - chỉ xem trước và tải G-code được.');
+  if (!SR) log('Lưu ý: trình duyệt này không hỗ trợ nhận dạng giọng nói.');
+}
+init();
+
 </script>
 </body>
 </html>
