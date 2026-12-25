@@ -146,6 +146,9 @@
             <label>Y từ<input type="number" id="zy0" value="30" step="1"></label>
             <label>Y đến<input type="number" id="zy1" value="205" step="1"></label>
             <label>Góc xoay (°)<input type="number" id="rot" value="0" step="0.5"></label>
+            <div class="wide qhint" style="margin-top:4px"><b>Căn hàng chữ:</b> dời từng chữ lên/xuống cho thẳng hàng, nét chữ giữ nguyên không xoay. Số dương = chữ sau cao dần, số âm = chữ sau thấp dần.</div>
+            <label>Góc lệch hàng (°)<input type="number" id="lineTilt" value="0" step="0.5"></label>
+            <label>Lệch dọc mỗi chữ (mm)<input type="number" id="letterStep" value="0" step="0.1"></label>
             <label class="check"><input type="checkbox" id="upper"> IN HOA</label>
             <label class="check"><input type="checkbox" id="autofit" checked> Tự thu nhỏ</label>
             <label class="check"><input type="checkbox" id="showTravel"> Đường nhấc bút</label>
@@ -514,13 +517,13 @@
     const words = String(text).replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
     // dung tung tu
     const built = words.map(word => {
-      let x = 0; const st = [];
+      let x = 0, n = 0; const st = [], sm = [];
       for (const c of clusters(word)) {
         const b = buildCluster(c.base, c.marks);
-        b.strokes.forEach(s => st.push(s.map(p => [p[0] + x, p[1]])));
-        x += b.w + opts.letterGap;
+        b.strokes.forEach(s => { st.push(s.map(p => [p[0] + x, p[1]])); sm.push({ ci: n, gx: x }); });
+        x += b.w + opts.letterGap; n++;
       }
-      return { w: Math.max(0, x - opts.letterGap), st };
+      return { w: Math.max(0, x - opts.letterGap), st, sm, n };
     });
     // xuong dong
     const maxU = opts.maxWidth / k;
@@ -533,18 +536,24 @@
     if (cur.length) lines.push({ items: cur, w: cw });
     const maxW = Math.max(0, ...lines.map(l => l.w));
     const lineH = 8 * opts.lineGap;
-    const strokes = [];
+    const strokes = [], meta = [];
     lines.forEach((ln, li) => {
       let x = opts.align === 'center' ? (maxW - ln.w) / 2 : opts.align === 'right' ? maxW - ln.w : 0;
+      const x0 = x;                                        // mep trai chu dau dong
+      let nBefore = 0;                                     // so chu cua cac tu dung truoc trong dong
       const yb = (lines.length - 1 - li) * lineH + 3;     // +3: chua cho phan duoi g j p q y
       ln.items.forEach((b, i) => {
         if (i) x += opts.wordGap;
-        b.st.forEach(s => strokes.push(s.map(p => [(p[0] + x) * k, (p[1] + yb) * k])));
-        x += b.w;
+        b.st.forEach((s, j) => {
+          strokes.push(s.map(p => [(p[0] + x) * k, (p[1] + yb) * k]));
+          // letter: thu tu chu trong dong (0 = chu dau), dx: khoang cach (mm) tu chu dau dong toi chu nay
+          meta.push({ line: li, letter: nBefore + b.sm[j].ci, dx: (x + b.sm[j].gx - x0) * k });
+        });
+        x += b.w; nBefore += b.n;
       });
     });
     const height = ((lines.length - 1) * lineH + 3 + 8 + 4.5) * k;  // tinh ca dau tren chu hoa
-    return { strokes, width: maxW * k, height, lines: lines.length, overflow: maxW > maxU + 1e-6 };
+    return { strokes, meta, width: maxW * k, height, lines: lines.length, overflow: maxW > maxU + 1e-6 };
   }
 
   const API = { textToStrokes, glyphs: G, marks: MARK, buildCluster };
@@ -584,7 +593,7 @@ function log(msg) {
 
 /* ------------------------------- LUU CAI DAT ------------------------------- */
 const SETTINGS = ['size', 'margin', 'paper', 'align', 'vpos', 'upper', 'autofit', 'showTravel', 'feed', 'home', 'park',
-                  'fw', 'rot', 'useZone', 'zx0', 'zx1', 'zy0', 'zy1', 'zoneEditOn',
+                  'fw', 'rot', 'lineTilt', 'letterStep', 'useZone', 'zx0', 'zx1', 'zy0', 'zy1', 'zoneEditOn',
                   'qX', 'qY', 'qF', 'qStep', 'qS', 'qL', 'qT', 'q92x', 'q92y', 'q203x', 'q203y', 'q201x', 'q201y', 'q205x'];
 function saveSettings() {
   try {
@@ -817,10 +826,16 @@ function layoutText() {
   // Xoay khung chu quanh tam vung viet (goc duong = nguoc chieu kim dong ho)
   const rot = (+$('rot').value || 0) * Math.PI / 180;
   const cx = (Z.x0 + Z.x1) / 2, cy = (Z.y0 + Z.y1) / 2, cr = Math.cos(rot), sr = Math.sin(rot);
-  const strokes = r.strokes.map(s => s.map(p => {
-    const x = p[0] + ox - cx, y = p[1] + oy - cy;
-    return [cx + x * cr - y * sr, cy + x * sr + y * cr];
-  }));
+  // Can hang chu: chu thu n trong dong doi doc n*letterStep + dx*tan(lineTilt); net chu khong xoay
+  const step = +$('letterStep').value || 0;
+  const tilt = Math.tan((+$('lineTilt').value || 0) * Math.PI / 180);
+  const strokes = r.strokes.map((s, i) => {
+    const m = r.meta[i], dy = m ? m.letter * step + m.dx * tilt : 0;
+    return s.map(p => {
+      const x = p[0] + ox - cx, y = p[1] + oy + dy - cy;
+      return [cx + x * cr - y * sr, cy + x * sr + y * cr];
+    });
+  });
   let outside = false;
   for (const s of strokes) for (const p of s) if (p[0] < Z.x0 - 0.01 || p[1] < Z.y0 - 0.01 || p[0] > Z.x1 + 0.01 || p[1] > Z.y1 + 0.01) outside = true;
   current = { text, strokes, size, shrunk, outside, width: r.width, height: r.height, lines: r.lines, paper: P, margin: m, zone: Z,
@@ -984,7 +999,9 @@ function updatePreview() {
   const estS = st.draw / (feed / 60) + st.travel / 40 + current.strokes.length * 0.5;
   let html = `Khối chữ: ${current.width.toFixed(1)} × ${current.height.toFixed(1)} mm · cỡ chữ ${current.size.toFixed(1)} mm · ` +
     `${current.lines} dòng · ${current.strokes.length} nét · ước tính khoảng ${Math.ceil(estS / 60)} phút` +
-    ((+$('rot').value || 0) ? ` · xoay ${+$('rot').value}°` : '');
+    ((+$('rot').value || 0) ? ` · xoay ${+$('rot').value}°` : '') +
+    ((+$('lineTilt').value || 0) ? ` · lệch hàng ${+$('lineTilt').value}°` : '') +
+    ((+$('letterStep').value || 0) ? ` · lệch ${+$('letterStep').value} mm/chữ` : '');
   if (current.shrunk) html += `<br><span class="warn">Đã tự thu nhỏ chữ để vừa vùng viết.</span>`;
   if (current.outside) html += `<br><span class="warn">⚠ Chữ tràn ra ngoài vùng viết - hãy giảm cỡ chữ hoặc bật "Tự thu nhỏ".</span>`;
   if (current.bad.length) html += `<br><span class="warn">⚠ Bộ chữ chưa có các ký tự: ${current.bad.join(' ')} (sẽ vẽ thành dấu ?)</span>`;
@@ -1006,7 +1023,7 @@ function buildGcode() {
   const out = [];
   out.push('; Robot viet chu - tao boi trang Robot viet chu');
   out.push('; Noi dung: ' + current.text);
-  out.push(`; Vung viet X ${f2(current.zone.x0)}-${f2(current.zone.x1)}, Y ${f2(current.zone.y0)}-${f2(current.zone.y1)} mm, co chu ${current.size.toFixed(1)} mm, xoay ${f2(+$('rot').value || 0)} do`);
+  out.push(`; Vung viet X ${f2(current.zone.x0)}-${f2(current.zone.x1)}, Y ${f2(current.zone.y0)}-${f2(current.zone.y1)} mm, co chu ${current.size.toFixed(1)} mm, xoay ${f2(+$('rot').value || 0)} do, lech hang ${f2(+$('lineTilt').value || 0)} do, lech ${f2(+$('letterStep').value || 0)} mm/chu`);
   out.push(hex ? '; Firmware .hex goc: M5 = nhac but, M3 = ha but' : '; Firmware moi: Z>0 nhac but, Z<=0 ha but');
   out.push('G21');
   out.push('G90');
@@ -1127,7 +1144,7 @@ function init() {
     flash('secPreview');
     log('Xem trước: ' + current.text);
   };
-  ['size', 'margin', 'paper', 'align', 'vpos', 'upper', 'autofit', 'showTravel', 'rot', 'useZone', 'zx0', 'zx1', 'zy0', 'zy1', 'zoneEditOn'].forEach(id =>
+  ['size', 'margin', 'paper', 'align', 'vpos', 'upper', 'autofit', 'showTravel', 'rot', 'lineTilt', 'letterStep', 'useZone', 'zx0', 'zx1', 'zy0', 'zy1', 'zoneEditOn'].forEach(id =>
     $(id).addEventListener('input', () => { saveSettings(); updateZoneBar(); updatePreview(); if (id !== 'showTravel' && id !== 'zoneEditOn') invalidateGcode(); }));
   const cv = $('cv');
   cv.addEventListener('pointerdown', zoneDown);
