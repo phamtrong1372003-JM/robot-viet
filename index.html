@@ -145,6 +145,11 @@
             <label>X đến<input type="number" id="zx1" value="260" step="1"></label>
             <label>Y từ<input type="number" id="zy0" value="30" step="1"></label>
             <label>Y đến<input type="number" id="zy1" value="205" step="1"></label>
+            <div class="wide qhint" style="margin-top:4px"><b>Khung theo đế robot:</b> hướng và vị trí tờ giấy, chỉ dùng khi bật "Khung theo đế robot" dưới ô xem trước. Đo từ tâm trục vai tới góc dưới trái tờ giấy: ngang (sang trái là số âm), dọc (ra xa đế là số dương).</div>
+            <label>Hướng khung (°)<input type="number" id="frameRot" value="45" step="0.5"></label>
+            <label>Góc giấy, ngang (mm)<input type="number" id="frameU" value="-60" step="1"></label>
+            <label>Góc giấy, dọc (mm)<input type="number" id="frameV" value="100" step="1"></label>
+            <input type="hidden" id="zoneMem" value="">
             <label>Góc xoay (°)<input type="number" id="rot" value="0" step="0.5"></label>
             <div class="wide qhint" style="margin-top:4px"><b>Căn hàng chữ:</b> dời từng chữ lên/xuống cho thẳng hàng, nét chữ giữ nguyên không xoay. Số dương = chữ sau cao dần, số âm = chữ sau thấp dần.</div>
             <label>Góc lệch hàng (°)<input type="number" id="lineTilt" value="0" step="0.5"></label>
@@ -166,6 +171,7 @@
         <canvas id="cv"></canvas>
         <div class="zoneBar">
           <label class="check" style="display:flex;align-items:center;gap:5px"><input type="checkbox" id="zoneEditOn" checked> Chỉnh vùng viết</label>
+          <label class="check" style="display:flex;align-items:center;gap:5px"><input type="checkbox" id="frameOn"> Khung theo đế robot</label>
           <span class="zt" id="zoneText"></span>
           <span class="hint" id="zoneHint">Kéo khung xanh để di chuyển, kéo ô vuông ở góc để đổi cỡ.</span>
           <button class="btn sm ghost" id="btnZoneReset">Vùng mặc định</button>
@@ -180,6 +186,9 @@
           <button class="btn green" id="btnRun" disabled>▶ Gửi G-code</button>
           <button class="btn red" id="btnStop">■ Dừng</button>
         </div>
+        <div class="chips" style="margin-top:6px">
+          <button class="btn sm ghost" id="btnRobotTest" title="Hình robot thử (file robot_nho_test_dich30), có chờ nhấc/hạ bút giữa các nét">🤖 Vẽ hình robot thử (có chờ giữa nét)</button>
+        </div>
         <progress id="prog" value="0" max="100"></progress>
         <div class="info" id="progText">Chưa gửi.</div>
         <div class="info" id="gcInfo"></div>
@@ -191,6 +200,9 @@
               <option value="z">Firmware mới (bút theo trục Z)</option>
             </select></label>
           <label>Tốc độ F <input type="number" id="feed" value="1000" min="100" max="6000" step="100"></label>
+          <label>Tốc độ chạy không F <input type="number" id="travelF" value="3000" min="100" max="6000" step="100"></label>
+          <label>Chờ nhấc bút (ms) <input type="number" id="waitUp" value="250" min="0" max="3000" step="50"></label>
+          <label>Chờ hạ bút (ms) <input type="number" id="waitDown" value="200" min="0" max="3000" step="50"></label>
           <label class="check"><input type="checkbox" id="home"> Home trước khi viết</label>
           <label class="check"><input type="checkbox" id="park"> Xong về (0,0)</label>
         </div>
@@ -608,7 +620,7 @@ function flushLog() {
 
 /* ------------------------------- LUU CAI DAT ------------------------------- */
 const SETTINGS = ['size', 'margin', 'paper', 'align', 'vpos', 'upper', 'autofit', 'showTravel', 'feed', 'home', 'park',
-                  'fw', 'rot', 'lineTilt', 'letterStep', 'useZone', 'zx0', 'zx1', 'zy0', 'zy1', 'zoneEditOn',
+                  'fw', 'frameOn', 'frameRot', 'frameU', 'frameV', 'zoneMem', 'rot', 'lineTilt', 'letterStep', 'useZone', 'zx0', 'zx1', 'zy0', 'zy1', 'zoneEditOn', 'travelF', 'waitUp', 'waitDown',
                   'qX', 'qY', 'qF', 'qStep', 'qS', 'qL', 'qT', 'q92x', 'q92y', 'q203x', 'q203y', 'q201x', 'q201y', 'q205x'];
 function saveSettings() {
   try {
@@ -696,8 +708,8 @@ function onNotify(ev) {
 }
 
 function handleRobotLine(line) {
-  if (line.startsWith('ok')) { onAck(false, line); return; }
-  if (line.startsWith('error')) { log('⚠ Robot: ' + line); onAck(true, line); return; }
+  if (line.startsWith('ok')) { onAck(false); return; }
+  if (line.startsWith('error')) { log('⚠ Robot: ' + line); onAck(true); return; }
   log('Robot: ' + line);
 }
 
@@ -710,17 +722,32 @@ function startJob(lines, label) {
   // bo dong trong va dong chi co chu thich (giam du lieu gui di)
   const clean = lines.map(l => l.replace(/;.*$/, '').trim()).filter(Boolean);
   if (!clean.length) return false;
-  Object.assign(job, { lines: clean, next: 0, acked: 0, inflight: [], running: true, errors: 0, total: clean.length, label, t0: Date.now() });
+  Object.assign(job, { lines: clean, next: 0, acked: 0, inflight: [], running: true, waiting: false, waitTimer: 0, errors: 0, total: clean.length, label, t0: Date.now() });
   updateButtons(); updateProgress();
   pump();
   return true;
 }
 
 function pump() {
+  if (job.waiting) return;
   let bytes = job.inflight.reduce((a, b) => a + b, 0);
   let batch = '';                 // gom nhieu dong vao 1 lan ghi -> goi BLE 20 byte duoc lap day
   while (job.running && job.next < job.lines.length) {
-    const l = job.lines[job.next] + '\n';
+    const raw = job.lines[job.next];
+    if (raw.startsWith('@WAIT')) {
+      // Cho tai trang web: doi robot tra "ok" het cac lenh truoc, roi dung dung so ms, khong gui gi xuong robot
+      if (job.inflight.length) break;
+      const ms = Math.max(0, parseInt(raw.slice(5), 10) || 0);
+      job.waiting = true;
+      job.waitTimer = setTimeout(() => {
+        job.waiting = false;
+        if (!job.running) return;
+        job.next++;
+        onAck(false, true);
+      }, ms);
+      break;
+    }
+    const l = raw + '\n';
     const n = enc.encode(l).length;
     if (job.inflight.length && bytes + n > CFG.WINDOW) break;
     job.inflight.push(n); bytes += n; job.next++;
@@ -729,9 +756,9 @@ function pump() {
   if (batch) bleWrite(batch);
 }
 
-function onAck(isErr) {
+function onAck(isErr, local) {
   if (!job.running) return;
-  job.inflight.shift();
+  if (!local) { if (!job.inflight.length) return; job.inflight.shift(); }
   job.acked++;
   if (isErr) job.errors++;
   updateProgress();
@@ -746,6 +773,7 @@ function onAck(isErr) {
 async function emergencyStop() {
   const was = job.running;
   job.running = false; job.lines = []; job.inflight = [];
+  if (job.waitTimer) clearTimeout(job.waitTimer); job.waiting = false;
   updateButtons(); updateProgress();
   if (!connected) { log('Chưa kết nối robot.'); return; }
   await bleWrite('!');
@@ -817,6 +845,40 @@ function writeArea(P, m) {
   return { x0: m, x1: P.w - m, y0: m, y1: P.h - m, custom: false };
 }
 
+/* ====================== KHUNG THEO DE ROBOT ======================
+   To giay dat thang theo de robot (khung den trong hinh), khong theo truc X-Y cua firmware.
+   Trang web xep chu trong he to giay, luc xuat G-code moi doi sang toa do robot:
+     robot = vai + xoay(frameRot) * (goc giay + diem tren giay)
+   Khong dung toi firmware. So lieu tay lay tu M503 (M366, M367, M368) - doi tay thi sua o day. */
+const ARM = { L1: 180, L2: 177, shX: 129, shY: -128, homeBig: -44.61, homeSmall: 79.61 };
+function frameActive() { return $('frameOn').checked; }
+function toRobot(x, y) {
+  if (!frameActive()) return [x, y];
+  const a = (+$('frameRot').value || 0) * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a);
+  const u = (+$('frameU').value || 0) + x, v = (+$('frameV').value || 0) + y;
+  return [ARM.shX + u * ca - v * sa, ARM.shY + u * sa + v * ca];
+}
+// Canh tay co toi duoc diem (toa do robot) khong: tam voi va hai cong tac hanh trinh, chua 2 do / 12 mm du phong
+function canReach(rx, ry) {
+  const px = rx - ARM.shX, py = ry - ARM.shY, d2 = px * px + py * py, d = Math.sqrt(d2);
+  if (d > ARM.L1 + ARM.L2 - 12) return false;
+  const cs = (d2 - ARM.L1 * ARM.L1 - ARM.L2 * ARM.L2) / (2 * ARM.L1 * ARM.L2);
+  if (cs < -1) return false;
+  const bend = Math.acos(Math.min(1, cs));
+  const t1 = Math.atan2(py, px) + Math.atan2(ARM.L2 * Math.sin(bend), ARM.L1 + ARM.L2 * Math.cos(bend));
+  let big = 180 - t1 * 180 / Math.PI;
+  big = ((big + 180) % 360 + 360) % 360 - 180;
+  const b = bend * 180 / Math.PI;
+  return b < 150 && big > ARM.homeBig + 2 && big + b > ARM.homeSmall + 2;
+}
+// Bat/tat khung: moi che do nho vung viet rieng
+function onFrameToggle() {
+  let other = null;
+  try { other = JSON.parse($('zoneMem').value); } catch (e) {}
+  $('zoneMem').value = JSON.stringify(readZone());
+  writeZone(other || zoneDefault());
+}
+
 function layoutText() {
   let text = $('txt').value.replace(/\s+/g, ' ').trim();
   if ($('upper').checked) text = text.toUpperCase();
@@ -853,7 +915,8 @@ function layoutText() {
   });
   let outside = false;
   for (const s of strokes) for (const p of s) if (p[0] < Z.x0 - 0.01 || p[1] < Z.y0 - 0.01 || p[0] > Z.x1 + 0.01 || p[1] > Z.y1 + 0.01) outside = true;
-  current = { text, strokes, size, shrunk, outside, width: r.width, height: r.height, lines: r.lines, paper: P, margin: m, zone: Z,
+  const far = frameActive() && strokes.some(s => s.some(p => !canReach(...toRobot(p[0], p[1]))));
+  current = { text, strokes, size, shrunk, outside, far, width: r.width, height: r.height, lines: r.lines, paper: P, margin: m, zone: Z,
               bad: unsupportedChars(text) };
   return current;
 }
@@ -910,6 +973,19 @@ function drawPreview() {
   c.strokeStyle = '#eef1f6'; c.lineWidth = 1;
   for (let x = 10; x < P.w; x += 10) { c.beginPath(); c.moveTo(X(x), Y(0)); c.lineTo(X(x), Y(P.h)); c.stroke(); }
   for (let y = 10; y < P.h; y += 10) { c.beginPath(); c.moveTo(X(0), Y(y)); c.lineTo(X(P.w), Y(y)); c.stroke(); }
+  if (frameActive()) {                              // to xam cho canh tay khong voi toi
+    c.fillStyle = 'rgba(214,69,69,0.16)';
+    const st = 4;
+    for (let y = 0; y < P.h; y += st) {
+      let from = null;
+      for (let x = 0; x <= P.w; x += st) {
+        const no = x < P.w && !canReach(...toRobot(Math.min(x + st / 2, P.w), Math.min(y + st / 2, P.h)));
+        if (no && from === null) from = x;
+        if (!no && from !== null) { const e = Math.min(x, P.w), t = Math.min(y + st, P.h); c.fillRect(X(from), Y(t), (e - from) * k, (t - y) * k); from = null; }
+      }
+      if (from !== null) { const t = Math.min(y + st, P.h); c.fillRect(X(from), Y(t), (P.w - from) * k, (t - y) * k); }
+    }
+  }
   c.strokeStyle = '#9aa3b2'; c.strokeRect(X(0), Y(P.h), P.w * k, P.h * k);
   const Zn = current.zone;
   c.setLineDash([6, 5]); c.strokeStyle = Zn.custom ? '#2e9e6b' : '#c3c9d4';
@@ -949,6 +1025,8 @@ function drawPreview() {
 /* ====================== CHINH VUNG VIET BANG CACH KEO ====================== */
 let view = null, drag = null, dragRAF = 0;
 const ZONE_DEFAULT = { zx0: 140, zx1: 260, zy0: 30, zy1: 205 };
+const ZONE_FRAME = { zx0: 40, zx1: 270, zy0: 5, zy1: 155 };  // vung toi duoc khi bat khung theo de robot
+function zoneDefault() { const d = frameActive() ? ZONE_FRAME : ZONE_DEFAULT; return { x0: d.zx0, x1: d.zx1, y0: d.zy0, y1: d.zy1 }; }
 const ZONE_MIN = 10;                                      // vung nho nhat 10 mm
 function zoneEditing() { return $('useZone').checked && $('zoneEditOn').checked; }
 function readZone() { return { x0: +$('zx0').value, x1: +$('zx1').value, y0: +$('zy0').value, y1: +$('zy1').value }; }
@@ -1019,9 +1097,10 @@ function zoneUp() {
 }
 function resetZone() {
   $('useZone').checked = true;
-  writeZone({ x0: ZONE_DEFAULT.zx0, x1: ZONE_DEFAULT.zx1, y0: ZONE_DEFAULT.zy0, y1: ZONE_DEFAULT.zy1 });
+  writeZone(zoneDefault());
   saveSettings(); updateZoneBar(); updatePreview(); invalidateGcode();
-  log('Vùng viết về mặc định: X 140–260, Y 30–205 mm');
+  const zd = zoneDefault();
+  log(`Vùng viết về mặc định: X ${zd.x0}–${zd.x1}, Y ${zd.y0}–${zd.y1} mm`);
 }
 
 function updatePreview() {
@@ -1036,6 +1115,7 @@ function updatePreview() {
     ((+$('lineTilt').value || 0) ? ` · lệch hàng ${+$('lineTilt').value}°` : '') +
     ((+$('letterStep').value || 0) ? ` · lệch ${+$('letterStep').value} mm/chữ` : '');
   if (current.shrunk) html += `<br><span class="warn">Đã tự thu nhỏ chữ để vừa vùng viết.</span>`;
+  if (current.far) html += `<br><span class="warn">⚠ Có nét nằm trong vùng đỏ, cánh tay không với tới - hãy kéo khung xanh ra khỏi vùng đỏ.</span>`;
   if (current.outside) html += `<br><span class="warn">⚠ Chữ tràn ra ngoài vùng viết - hãy giảm cỡ chữ hoặc bật "Tự thu nhỏ".</span>`;
   if (current.bad.length) html += `<br><span class="warn">⚠ Bộ chữ chưa có các ký tự: ${current.bad.join(' ')} (sẽ vẽ thành dấu ?)</span>`;
   if (!current.text) html = 'Nhập hoặc nói chữ cần viết rồi bấm "Gửi cho robot".';
@@ -1045,23 +1125,555 @@ function updatePreview() {
 /* =============================== SINH G-CODE =============================== */
 const f2 = v => { const s = (Math.round(v * 100) / 100).toFixed(2); return s.replace(/\.?0+$/, '') || '0'; };
 
+// Hinh robot thu (tu file robot_nho_test_dich30.gcode, vung X 140-260, Y 30-205)
+const ROBOT_TEST_GCODE = `M5
+G0 X238.00 Y110.00 F3000
+M3
+G1 X240.34 Y110.23 F1000
+G1 X242.59 Y110.91 F1000
+G1 X244.67 Y112.02 F1000
+G1 X246.49 Y113.51 F1000
+G1 X247.98 Y115.33 F1000
+G1 X249.09 Y117.41 F1000
+G1 X249.77 Y119.66 F1000
+G1 X250.00 Y122.00 F1000
+G1 X250.00 Y168.00 F1000
+G1 X249.77 Y170.34 F1000
+G1 X249.09 Y172.59 F1000
+G1 X247.98 Y174.67 F1000
+G1 X246.49 Y176.49 F1000
+G1 X244.67 Y177.98 F1000
+G1 X242.59 Y179.09 F1000
+G1 X240.34 Y179.77 F1000
+G1 X238.00 Y180.00 F1000
+G1 X162.00 Y180.00 F1000
+G1 X159.66 Y179.77 F1000
+G1 X157.41 Y179.09 F1000
+G1 X155.33 Y177.98 F1000
+G1 X153.51 Y176.49 F1000
+G1 X152.02 Y174.67 F1000
+G1 X150.91 Y172.59 F1000
+G1 X150.23 Y170.34 F1000
+G1 X150.00 Y168.00 F1000
+G1 X150.00 Y122.00 F1000
+G1 X150.23 Y119.66 F1000
+G1 X150.91 Y117.41 F1000
+G1 X152.02 Y115.33 F1000
+G1 X153.51 Y113.51 F1000
+G1 X155.33 Y112.02 F1000
+G1 X157.41 Y110.91 F1000
+G1 X159.66 Y110.23 F1000
+G1 X162.00 Y110.00 F1000
+G1 X238.00 Y110.00 F1000
+M5
+G0 X200.00 Y180.00 F3000
+M3
+G1 X200.00 Y195.00 F1000
+M5
+G0 X205.00 Y200.00 F3000
+M3
+G1 X204.62 Y201.91 F1000
+G1 X203.54 Y203.54 F1000
+G1 X201.91 Y204.62 F1000
+G1 X200.00 Y205.00 F1000
+G1 X198.09 Y204.62 F1000
+G1 X196.46 Y203.54 F1000
+G1 X195.38 Y201.91 F1000
+G1 X195.00 Y200.00 F1000
+G1 X195.38 Y198.09 F1000
+G1 X196.46 Y196.46 F1000
+G1 X198.09 Y195.38 F1000
+G1 X200.00 Y195.00 F1000
+G1 X201.91 Y195.38 F1000
+G1 X203.54 Y196.46 F1000
+G1 X204.62 Y198.09 F1000
+G1 X205.00 Y200.00 F1000
+M5
+G0 X148.00 Y135.00 F3000
+M3
+G1 X148.39 Y135.04 F1000
+G1 X148.77 Y135.15 F1000
+G1 X149.11 Y135.34 F1000
+G1 X149.41 Y135.59 F1000
+G1 X149.66 Y135.89 F1000
+G1 X149.85 Y136.23 F1000
+G1 X149.96 Y136.61 F1000
+G1 X150.00 Y137.00 F1000
+G1 X150.00 Y153.00 F1000
+G1 X149.96 Y153.39 F1000
+G1 X149.85 Y153.77 F1000
+G1 X149.66 Y154.11 F1000
+G1 X149.41 Y154.41 F1000
+G1 X149.11 Y154.66 F1000
+G1 X148.77 Y154.85 F1000
+G1 X148.39 Y154.96 F1000
+G1 X148.00 Y155.00 F1000
+G1 X142.00 Y155.00 F1000
+G1 X141.61 Y154.96 F1000
+G1 X141.23 Y154.85 F1000
+G1 X140.89 Y154.66 F1000
+G1 X140.59 Y154.41 F1000
+G1 X140.34 Y154.11 F1000
+G1 X140.15 Y153.77 F1000
+G1 X140.04 Y153.39 F1000
+G1 X140.00 Y153.00 F1000
+G1 X140.00 Y137.00 F1000
+G1 X140.04 Y136.61 F1000
+G1 X140.15 Y136.23 F1000
+G1 X140.34 Y135.89 F1000
+G1 X140.59 Y135.59 F1000
+G1 X140.89 Y135.34 F1000
+G1 X141.23 Y135.15 F1000
+G1 X141.61 Y135.04 F1000
+G1 X142.00 Y135.00 F1000
+G1 X148.00 Y135.00 F1000
+M5
+G0 X258.00 Y135.00 F3000
+M3
+G1 X258.39 Y135.04 F1000
+G1 X258.77 Y135.15 F1000
+G1 X259.11 Y135.34 F1000
+G1 X259.41 Y135.59 F1000
+G1 X259.66 Y135.89 F1000
+G1 X259.85 Y136.23 F1000
+G1 X259.96 Y136.61 F1000
+G1 X260.00 Y137.00 F1000
+G1 X260.00 Y153.00 F1000
+G1 X259.96 Y153.39 F1000
+G1 X259.85 Y153.77 F1000
+G1 X259.66 Y154.11 F1000
+G1 X259.41 Y154.41 F1000
+G1 X259.11 Y154.66 F1000
+G1 X258.77 Y154.85 F1000
+G1 X258.39 Y154.96 F1000
+G1 X258.00 Y155.00 F1000
+G1 X252.00 Y155.00 F1000
+G1 X251.61 Y154.96 F1000
+G1 X251.23 Y154.85 F1000
+G1 X250.89 Y154.66 F1000
+G1 X250.59 Y154.41 F1000
+G1 X250.34 Y154.11 F1000
+G1 X250.15 Y153.77 F1000
+G1 X250.04 Y153.39 F1000
+G1 X250.00 Y153.00 F1000
+G1 X250.00 Y137.00 F1000
+G1 X250.04 Y136.61 F1000
+G1 X250.15 Y136.23 F1000
+G1 X250.34 Y135.89 F1000
+G1 X250.59 Y135.59 F1000
+G1 X250.89 Y135.34 F1000
+G1 X251.23 Y135.15 F1000
+G1 X251.61 Y135.04 F1000
+G1 X252.00 Y135.00 F1000
+G1 X258.00 Y135.00 F1000
+M5
+G0 X190.00 Y152.00 F3000
+M3
+G1 X189.82 Y154.08 F1000
+G1 X189.28 Y156.10 F1000
+G1 X188.39 Y158.00 F1000
+G1 X187.19 Y159.71 F1000
+G1 X185.71 Y161.19 F1000
+G1 X184.00 Y162.39 F1000
+G1 X182.10 Y163.28 F1000
+G1 X180.08 Y163.82 F1000
+G1 X178.00 Y164.00 F1000
+G1 X175.92 Y163.82 F1000
+G1 X173.90 Y163.28 F1000
+G1 X172.00 Y162.39 F1000
+G1 X170.29 Y161.19 F1000
+G1 X168.81 Y159.71 F1000
+G1 X167.61 Y158.00 F1000
+G1 X166.72 Y156.10 F1000
+G1 X166.18 Y154.08 F1000
+G1 X166.00 Y152.00 F1000
+G1 X166.18 Y149.92 F1000
+G1 X166.72 Y147.90 F1000
+G1 X167.61 Y146.00 F1000
+G1 X168.81 Y144.29 F1000
+G1 X170.29 Y142.81 F1000
+G1 X172.00 Y141.61 F1000
+G1 X173.90 Y140.72 F1000
+G1 X175.92 Y140.18 F1000
+G1 X178.00 Y140.00 F1000
+G1 X180.08 Y140.18 F1000
+G1 X182.10 Y140.72 F1000
+G1 X184.00 Y141.61 F1000
+G1 X185.71 Y142.81 F1000
+G1 X187.19 Y144.29 F1000
+G1 X188.39 Y146.00 F1000
+G1 X189.28 Y147.90 F1000
+G1 X189.82 Y149.92 F1000
+G1 X190.00 Y152.00 F1000
+M5
+G0 X234.00 Y152.00 F3000
+M3
+G1 X233.82 Y154.08 F1000
+G1 X233.28 Y156.10 F1000
+G1 X232.39 Y158.00 F1000
+G1 X231.19 Y159.71 F1000
+G1 X229.71 Y161.19 F1000
+G1 X228.00 Y162.39 F1000
+G1 X226.10 Y163.28 F1000
+G1 X224.08 Y163.82 F1000
+G1 X222.00 Y164.00 F1000
+G1 X219.92 Y163.82 F1000
+G1 X217.90 Y163.28 F1000
+G1 X216.00 Y162.39 F1000
+G1 X214.29 Y161.19 F1000
+G1 X212.81 Y159.71 F1000
+G1 X211.61 Y158.00 F1000
+G1 X210.72 Y156.10 F1000
+G1 X210.18 Y154.08 F1000
+G1 X210.00 Y152.00 F1000
+G1 X210.18 Y149.92 F1000
+G1 X210.72 Y147.90 F1000
+G1 X211.61 Y146.00 F1000
+G1 X212.81 Y144.29 F1000
+G1 X214.29 Y142.81 F1000
+G1 X216.00 Y141.61 F1000
+G1 X217.90 Y140.72 F1000
+G1 X219.92 Y140.18 F1000
+G1 X222.00 Y140.00 F1000
+G1 X224.08 Y140.18 F1000
+G1 X226.10 Y140.72 F1000
+G1 X228.00 Y141.61 F1000
+G1 X229.71 Y142.81 F1000
+G1 X231.19 Y144.29 F1000
+G1 X232.39 Y146.00 F1000
+G1 X233.28 Y147.90 F1000
+G1 X233.82 Y149.92 F1000
+G1 X234.00 Y152.00 F1000
+M5
+G0 X185.00 Y155.00 F3000
+M3
+G1 X184.70 Y156.53 F1000
+G1 X183.83 Y157.83 F1000
+G1 X182.53 Y158.70 F1000
+G1 X181.00 Y159.00 F1000
+G1 X179.47 Y158.70 F1000
+G1 X178.17 Y157.83 F1000
+G1 X177.30 Y156.53 F1000
+G1 X177.00 Y155.00 F1000
+G1 X177.30 Y153.47 F1000
+G1 X178.17 Y152.17 F1000
+G1 X179.47 Y151.30 F1000
+G1 X181.00 Y151.00 F1000
+G1 X182.53 Y151.30 F1000
+G1 X183.83 Y152.17 F1000
+G1 X184.70 Y153.47 F1000
+G1 X185.00 Y155.00 F1000
+M5
+G0 X229.00 Y155.00 F3000
+M3
+G1 X228.70 Y156.53 F1000
+G1 X227.83 Y157.83 F1000
+G1 X226.53 Y158.70 F1000
+G1 X225.00 Y159.00 F1000
+G1 X223.47 Y158.70 F1000
+G1 X222.17 Y157.83 F1000
+G1 X221.30 Y156.53 F1000
+G1 X221.00 Y155.00 F1000
+G1 X221.30 Y153.47 F1000
+G1 X222.17 Y152.17 F1000
+G1 X223.47 Y151.30 F1000
+G1 X225.00 Y151.00 F1000
+G1 X226.53 Y151.30 F1000
+G1 X227.83 Y152.17 F1000
+G1 X228.70 Y153.47 F1000
+G1 X229.00 Y155.00 F1000
+M5
+G0 X169.00 Y130.00 F3000
+M3
+G1 X168.62 Y131.91 F1000
+G1 X167.54 Y133.54 F1000
+G1 X165.91 Y134.62 F1000
+G1 X164.00 Y135.00 F1000
+G1 X162.09 Y134.62 F1000
+G1 X160.46 Y133.54 F1000
+G1 X159.38 Y131.91 F1000
+G1 X159.00 Y130.00 F1000
+G1 X159.38 Y128.09 F1000
+G1 X160.46 Y126.46 F1000
+G1 X162.09 Y125.38 F1000
+G1 X164.00 Y125.00 F1000
+G1 X165.91 Y125.38 F1000
+G1 X167.54 Y126.46 F1000
+G1 X168.62 Y128.09 F1000
+G1 X169.00 Y130.00 F1000
+M5
+G0 X241.00 Y130.00 F3000
+M3
+G1 X240.62 Y131.91 F1000
+G1 X239.54 Y133.54 F1000
+G1 X237.91 Y134.62 F1000
+G1 X236.00 Y135.00 F1000
+G1 X234.09 Y134.62 F1000
+G1 X232.46 Y133.54 F1000
+G1 X231.38 Y131.91 F1000
+G1 X231.00 Y130.00 F1000
+G1 X231.38 Y128.09 F1000
+G1 X232.46 Y126.46 F1000
+G1 X234.09 Y125.38 F1000
+G1 X236.00 Y125.00 F1000
+G1 X237.91 Y125.38 F1000
+G1 X239.54 Y126.46 F1000
+G1 X240.62 Y128.09 F1000
+G1 X241.00 Y130.00 F1000
+M5
+G0 X184.96 Y132.53 F3000
+M3
+G1 X185.74 Y130.74 F1000
+G1 X186.74 Y129.05 F1000
+G1 X187.92 Y127.50 F1000
+G1 X189.29 Y126.11 F1000
+G1 X190.82 Y124.89 F1000
+G1 X192.49 Y123.87 F1000
+G1 X194.27 Y123.06 F1000
+G1 X196.13 Y122.48 F1000
+G1 X198.05 Y122.12 F1000
+G1 X200.00 Y122.00 F1000
+G1 X201.95 Y122.12 F1000
+G1 X203.87 Y122.48 F1000
+G1 X205.73 Y123.06 F1000
+G1 X207.51 Y123.87 F1000
+G1 X209.18 Y124.89 F1000
+G1 X210.71 Y126.11 F1000
+G1 X212.08 Y127.50 F1000
+G1 X213.26 Y129.05 F1000
+G1 X214.26 Y130.74 F1000
+G1 X215.04 Y132.53 F1000
+M5
+G0 X185.00 Y110.00 F3000
+M3
+G1 X185.00 Y102.00 F1000
+G1 X215.00 Y102.00 F1000
+G1 X215.00 Y110.00 F1000
+M5
+G0 X232.00 Y40.00 F3000
+M3
+G1 X233.56 Y40.15 F1000
+G1 X235.06 Y40.61 F1000
+G1 X236.44 Y41.35 F1000
+G1 X237.66 Y42.34 F1000
+G1 X238.65 Y43.56 F1000
+G1 X239.39 Y44.94 F1000
+G1 X239.85 Y46.44 F1000
+G1 X240.00 Y48.00 F1000
+G1 X240.00 Y94.00 F1000
+G1 X239.85 Y95.56 F1000
+G1 X239.39 Y97.06 F1000
+G1 X238.65 Y98.44 F1000
+G1 X237.66 Y99.66 F1000
+G1 X236.44 Y100.65 F1000
+G1 X235.06 Y101.39 F1000
+G1 X233.56 Y101.85 F1000
+G1 X232.00 Y102.00 F1000
+G1 X168.00 Y102.00 F1000
+G1 X166.44 Y101.85 F1000
+G1 X164.94 Y101.39 F1000
+G1 X163.56 Y100.65 F1000
+G1 X162.34 Y99.66 F1000
+G1 X161.35 Y98.44 F1000
+G1 X160.61 Y97.06 F1000
+G1 X160.15 Y95.56 F1000
+G1 X160.00 Y94.00 F1000
+G1 X160.00 Y48.00 F1000
+G1 X160.15 Y46.44 F1000
+G1 X160.61 Y44.94 F1000
+G1 X161.35 Y43.56 F1000
+G1 X162.34 Y42.34 F1000
+G1 X163.56 Y41.35 F1000
+G1 X164.94 Y40.61 F1000
+G1 X166.44 Y40.15 F1000
+G1 X168.00 Y40.00 F1000
+G1 X232.00 Y40.00 F1000
+M5
+G0 X200.00 Y78.50 F3000
+M3
+G1 X200.06 Y78.94 F1000
+G1 X200.42 Y80.15 F1000
+G1 X201.35 Y81.78 F1000
+G1 X202.92 Y83.36 F1000
+G1 X205.09 Y84.45 F1000
+G1 X207.62 Y84.71 F1000
+G1 X210.19 Y84.01 F1000
+G1 X212.39 Y82.43 F1000
+G1 X213.87 Y80.20 F1000
+G1 X214.40 Y77.60 F1000
+G1 X213.87 Y74.90 F1000
+G1 X212.39 Y72.29 F1000
+G1 X210.19 Y69.83 F1000
+G1 X207.62 Y67.53 F1000
+G1 X205.09 Y65.35 F1000
+G1 X202.92 Y63.32 F1000
+G1 X201.35 Y61.49 F1000
+G1 X200.42 Y60.01 F1000
+G1 X200.06 Y59.04 F1000
+G1 X200.00 Y58.70 F1000
+G1 X199.94 Y59.04 F1000
+G1 X199.58 Y60.01 F1000
+G1 X198.65 Y61.49 F1000
+G1 X197.08 Y63.32 F1000
+G1 X194.91 Y65.35 F1000
+G1 X192.38 Y67.53 F1000
+G1 X189.81 Y69.83 F1000
+G1 X187.61 Y72.29 F1000
+G1 X186.13 Y74.90 F1000
+G1 X185.60 Y77.60 F1000
+G1 X186.13 Y80.20 F1000
+G1 X187.61 Y82.43 F1000
+G1 X189.81 Y84.01 F1000
+G1 X192.38 Y84.71 F1000
+G1 X194.91 Y84.45 F1000
+G1 X197.08 Y83.36 F1000
+G1 X198.65 Y81.78 F1000
+G1 X199.58 Y80.15 F1000
+G1 X199.94 Y78.94 F1000
+G1 X200.00 Y78.50 F1000
+M5
+G0 X178.00 Y50.00 F3000
+M3
+G1 X177.77 Y51.15 F1000
+G1 X177.12 Y52.12 F1000
+G1 X176.15 Y52.77 F1000
+G1 X175.00 Y53.00 F1000
+G1 X173.85 Y52.77 F1000
+G1 X172.88 Y52.12 F1000
+G1 X172.23 Y51.15 F1000
+G1 X172.00 Y50.00 F1000
+G1 X172.23 Y48.85 F1000
+G1 X172.88 Y47.88 F1000
+G1 X173.85 Y47.23 F1000
+G1 X175.00 Y47.00 F1000
+G1 X176.15 Y47.23 F1000
+G1 X177.12 Y47.88 F1000
+G1 X177.77 Y48.85 F1000
+G1 X178.00 Y50.00 F1000
+M5
+G0 X228.00 Y50.00 F3000
+M3
+G1 X227.77 Y51.15 F1000
+G1 X227.12 Y52.12 F1000
+G1 X226.15 Y52.77 F1000
+G1 X225.00 Y53.00 F1000
+G1 X223.85 Y52.77 F1000
+G1 X222.88 Y52.12 F1000
+G1 X222.23 Y51.15 F1000
+G1 X222.00 Y50.00 F1000
+G1 X222.23 Y48.85 F1000
+G1 X222.88 Y47.88 F1000
+G1 X223.85 Y47.23 F1000
+G1 X225.00 Y47.00 F1000
+G1 X226.15 Y47.23 F1000
+G1 X227.12 Y47.88 F1000
+G1 X227.77 Y48.85 F1000
+G1 X228.00 Y50.00 F1000
+M5
+G0 X160.00 Y90.00 F3000
+M3
+G1 X145.00 Y70.00 F1000
+G1 X145.00 Y60.00 F1000
+M5
+G0 X149.00 Y56.00 F3000
+M3
+G1 X148.70 Y57.53 F1000
+G1 X147.83 Y58.83 F1000
+G1 X146.53 Y59.70 F1000
+G1 X145.00 Y60.00 F1000
+G1 X143.47 Y59.70 F1000
+G1 X142.17 Y58.83 F1000
+G1 X141.30 Y57.53 F1000
+G1 X141.00 Y56.00 F1000
+G1 X141.30 Y54.47 F1000
+G1 X142.17 Y53.17 F1000
+G1 X143.47 Y52.30 F1000
+G1 X145.00 Y52.00 F1000
+G1 X146.53 Y52.30 F1000
+G1 X147.83 Y53.17 F1000
+G1 X148.70 Y54.47 F1000
+G1 X149.00 Y56.00 F1000
+M5
+G0 X240.00 Y90.00 F3000
+M3
+G1 X255.00 Y70.00 F1000
+G1 X255.00 Y60.00 F1000
+M5
+G0 X259.00 Y56.00 F3000
+M3
+G1 X258.70 Y57.53 F1000
+G1 X257.83 Y58.83 F1000
+G1 X256.53 Y59.70 F1000
+G1 X255.00 Y60.00 F1000
+G1 X253.47 Y59.70 F1000
+G1 X252.17 Y58.83 F1000
+G1 X251.30 Y57.53 F1000
+G1 X251.00 Y56.00 F1000
+G1 X251.30 Y54.47 F1000
+G1 X252.17 Y53.17 F1000
+G1 X253.47 Y52.30 F1000
+G1 X255.00 Y52.00 F1000
+G1 X256.53 Y52.30 F1000
+G1 X257.83 Y53.17 F1000
+G1 X258.70 Y54.47 F1000
+G1 X259.00 Y56.00 F1000
+M5
+G0 X180.00 Y40.00 F3000
+M3
+G1 X180.00 Y30.00 F1000
+G1 X170.00 Y30.00 F1000
+M5
+G0 X220.00 Y40.00 F3000
+M3
+G1 X220.00 Y30.00 F1000
+G1 X230.00 Y30.00 F1000
+M5`;
+
+// Lenh nhac / ha but kem cho: M400 (ve xong doan truoc) -> lenh but -> @WAIT .. (trang web tu dung cho servo quay xong)
+// Firmware .hex goc khong tra 'ok' cho G4 -> khong dung G4; @WAIT duoc xu ly ngay tren web, khong gui xuong robot
+function penLines(up) {
+  const hex = $('fw').value === 'hex';
+  const cmd = up ? (hex ? 'M5' : 'G0 Z1') : (hex ? 'M3' : 'G1 Z0');
+  const wait = Math.round(Math.max(0, +$(up ? 'waitUp' : 'waitDown').value || 0));
+  const a = ['M400', cmd]; if (wait > 0) a.push('@WAIT ' + wait); return a;
+}
+
+// Gui hinh robot thu: giu nguyen toa do va toc do cua file, them cho giua cac net
+function sendRobotTest() {
+  const out = ['G21', 'G90'];
+  for (const l of ROBOT_TEST_GCODE.split('\n')) {
+    if (l === 'M5') out.push(...penLines(true));
+    else if (l === 'M3') out.push(...penLines(false));
+    else out.push(l);
+  }
+  out.push('M400');
+  if (startJob(out, 'Hình robot thử')) log(`Bắt đầu vẽ hình robot thử (${out.length} lệnh, chờ nhấc ${$('waitUp').value} ms / hạ ${$('waitDown').value} ms)`);
+}
+
 function buildGcode() {
   const feed = Math.round(Math.max(100, +$('feed').value || 1000));
   const hex = $('fw').value === 'hex';
   // Lenh but: file .hex goc dung M3 = ha but, M5 = nhac but (giong file da ve dung)
-  const UP = hex ? 'M5' : 'G0 Z1';
-  const DOWN = hex ? 'M3' : 'G1 Z0';
-  const travel = (x, y) => hex ? `G0 X${f2(x)} Y${f2(y)} F3000` : `G0 X${f2(x)} Y${f2(y)}`;
-  const draw = (x, y) => hex ? `G1 X${f2(x)} Y${f2(y)} F${feed}` : `G1 X${f2(x)} Y${f2(y)}`;
+  const travelF = Math.round(Math.max(100, +$('travelF').value || 3000));
+  const waitUp = Math.round(Math.max(0, +$('waitUp').value || 0));
+  const waitDown = Math.round(Math.max(0, +$('waitDown').value || 0));
+  // Nhac/ha but: M400 cho robot ve xong doan truoc, roi lenh but, roi @WAIT .. (web tu cho) cho servo kip quay xong
+  // (khong cho -> robot da chay sang net moi khi but chua kip nhac -> net noi lien)
+  const penCmd = (cmd, wait) => { const a = ['M400', cmd]; if (wait > 0) a.push('@WAIT ' + wait); return a; };
+  const UP_CMD = hex ? 'M5' : 'G0 Z1';
+  const DOWN_CMD = hex ? 'M3' : 'G1 Z0';
+  const travel = (x, y) => { const r = toRobot(x, y); return `G0 X${f2(r[0])} Y${f2(r[1])} F${travelF}`; };
+  const draw = (x, y) => { const r = toRobot(x, y); return `G1 X${f2(r[0])} Y${f2(r[1])}` + (hex ? ` F${feed}` : ''); };
   const out = [];
   out.push('; Robot viet chu - tao boi trang Robot viet chu');
   out.push('; Noi dung: ' + current.text);
   out.push(`; Vung viet X ${f2(current.zone.x0)}-${f2(current.zone.x1)}, Y ${f2(current.zone.y0)}-${f2(current.zone.y1)} mm, co chu ${current.size.toFixed(1)} mm, xoay ${f2(+$('rot').value || 0)} do, lech hang ${f2(+$('lineTilt').value || 0)} do, lech ${f2(+$('letterStep').value || 0)} mm/chu`);
+  if (frameActive()) out.push(`; Khung theo de robot: huong ${f2(+$('frameRot').value || 0)} do, goc giay cach vai ${f2(+$('frameU').value || 0)}, ${f2(+$('frameV').value || 0)} mm`);
   out.push(hex ? '; Firmware .hex goc: M5 = nhac but, M3 = ha but' : '; Firmware moi: Z>0 nhac but, Z<=0 ha but');
   out.push('G21');
   out.push('G90');
   if ($('home').checked) out.push('G28');
-  out.push(UP);
+  out.push(...penCmd(UP_CMD, waitUp));
   if (!hex) out.push('G1 F' + feed);
   let pen = false, last = null;
   for (const s of current.strokes) {
@@ -1071,16 +1683,16 @@ function buildGcode() {
     if (pts.length === 1) pts.push([pts[0][0], pts[0][1] + 0.3]);          // net qua ngan (dau cham)
     const st = pts[0];
     if (!(pen && last && Math.hypot(st[0] - last[0], st[1] - last[1]) < 0.05)) {
-      if (pen) out.push(UP);
+      if (pen) out.push(...penCmd(UP_CMD, waitUp));
       out.push(travel(st[0], st[1]));
-      out.push(DOWN);
+      out.push(...penCmd(DOWN_CMD, waitDown));
       pen = true;
     }
     for (let i = 1; i < pts.length; i++) out.push(draw(pts[i][0], pts[i][1]));
     last = pts[pts.length - 1];
   }
-  if (pen) out.push(UP);
-  if ($('park').checked) out.push(travel(0, 0));
+  if (pen) out.push(...penCmd(UP_CMD, waitUp));
+  if ($('park').checked) out.push(`G0 X0.00 Y0.00 F${travelF}`);         // goc O cua robot
   if (hex) out.push('M400');
   return out;
 }
@@ -1114,7 +1726,7 @@ function download() {
   if (!gcodeLines) { log('Chưa có G-code. Bấm "Chuyển sang G-code" trước.'); return; }
   const name = (current.text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D')
     .replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'chu') + '.gcode';
-  const blob = new Blob([gcodeLines.join('\n') + '\n'], { type: 'text/plain' });
+  const blob = new Blob([gcodeLines.map(l => l.startsWith('@WAIT') ? '; cho ' + l.slice(6) + ' ms (trang web tu cho)' : l).join('\n') + '\n'], { type: 'text/plain' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob); a.download = name;
   document.body.appendChild(a); a.click(); a.remove();
@@ -1177,7 +1789,7 @@ function init() {
     flash('secPreview');
     log('Xem trước: ' + current.text);
   };
-  ['size', 'margin', 'paper', 'align', 'vpos', 'upper', 'autofit', 'showTravel', 'rot', 'lineTilt', 'letterStep', 'useZone', 'zx0', 'zx1', 'zy0', 'zy1', 'zoneEditOn'].forEach(id =>
+  ['size', 'margin', 'paper', 'align', 'vpos', 'upper', 'autofit', 'showTravel', 'frameRot', 'frameU', 'frameV', 'rot', 'lineTilt', 'letterStep', 'useZone', 'zx0', 'zx1', 'zy0', 'zy1', 'zoneEditOn'].forEach(id =>
     $(id).addEventListener('input', () => { saveSettings(); updateZoneBar(); updatePreview(); if (id !== 'showTravel' && id !== 'zoneEditOn') invalidateGcode(); }));
   const cv = $('cv');
   cv.addEventListener('pointerdown', zoneDown);
@@ -1185,12 +1797,14 @@ function init() {
   cv.addEventListener('pointerup', zoneUp);
   cv.addEventListener('pointercancel', zoneUp);
   $('btnZoneReset').onclick = resetZone;
+  $('frameOn').addEventListener('change', () => { onFrameToggle(); saveSettings(); updateZoneBar(); updatePreview(); invalidateGcode(); });
   updateZoneBar();
-  ['feed', 'home', 'park', 'fw'].forEach(id => $(id).addEventListener('input', () => { saveSettings(); invalidateGcode(); }));
+  ['feed', 'travelF', 'waitUp', 'waitDown', 'home', 'park', 'fw'].forEach(id => $(id).addEventListener('input', () => { saveSettings(); invalidateGcode(); }));
   $('btnGen').onclick = generate;
   $('btnDownload').onclick = download;
   $('btnRun').onclick = () => { if (gcodeLines && startJob(gcodeLines, 'Viết "' + current.text + '"')) log('Bắt đầu gửi G-code...'); };
   $('btnStop').onclick = emergencyStop;
+  $('btnRobotTest').onclick = sendRobotTest;
   document.querySelectorAll('[data-cmd]').forEach(b => b.onclick = () => sendQuick(b.dataset.cmd, b.dataset.confirm));
   ['qX', 'qY', 'qF', 'qStep', 'qS', 'qL', 'qT', 'q92x', 'q92y', 'q203x', 'q203y', 'q201x', 'q201y', 'q205x']
     .forEach(id => $(id).addEventListener('input', saveSettings));
